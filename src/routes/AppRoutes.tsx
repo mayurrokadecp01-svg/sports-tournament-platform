@@ -18,18 +18,21 @@ import { NotFoundPage } from '../pages/public/NotFoundPage';
 // Admin Pages
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
 import { AdminTournamentsPage } from '../pages/admin/AdminTournamentsPage';
+import { AdminTournamentDetailPage } from '../pages/admin/AdminTournamentDetailPage';
 import { AdminPlayersPage } from '../pages/admin/AdminPlayersPage';
 import { AdminTeamsPage } from '../pages/admin/AdminTeamsPage';
 import { AdminCourtsPage } from '../pages/admin/AdminCourtsPage';
 import { AdminMatchesPage } from '../pages/admin/AdminMatchesPage';
+import { AdminMatchDetailPage } from '../pages/admin/AdminMatchDetailPage';
 import { AdminScoringPage } from '../pages/admin/AdminScoringPage';
+import { LiveScoringConsolePage } from '../pages/admin/LiveScoringConsolePage';
 import { AdminUsersPage } from '../pages/admin/AdminUsersPage';
 import { AdminSettingsPage } from '../pages/admin/AdminSettingsPage';
 
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
-      {/* Public Experience */}
+      {/* Public Website Experience */}
       <Route path="/" element={<PublicLayout />}>
         <Route index element={<HomePage />} />
         <Route path="sports" element={<SportsPage />} />
@@ -43,19 +46,23 @@ export const AppRoutes: React.FC = () => {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 
-      {/* Admin Experience */}
+      {/* Admin Application Experience */}
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboardPage />} />
         <Route path="tournaments" element={<AdminTournamentsPage />} />
+        <Route path="tournaments/:id" element={<AdminTournamentDetailPage />} />
         <Route path="players" element={<AdminPlayersPage />} />
         <Route path="teams" element={<AdminTeamsPage />} />
         <Route path="courts" element={<AdminCourtsPage />} />
         <Route path="matches" element={<AdminMatchesPage />} />
+        <Route path="matches/:id" element={<AdminMatchDetailPage />} />
         <Route path="scoring" element={<AdminScoringPage />} />
-        <Route path="scoring/:matchId" element={<AdminScoringPage />} />
         <Route path="users" element={<AdminUsersPage />} />
         <Route path="settings" element={<AdminSettingsPage />} />
       </Route>
+
+      {/* Dedicated Full-Screen Umpire Scoring Console */}
+      <Route path="/admin/scoring/:matchId" element={<LiveScoringConsolePage />} />
     </Routes>
   );
 };
