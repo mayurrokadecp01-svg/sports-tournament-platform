@@ -1,5 +1,5 @@
 import { MatchCategory } from './tournament';
-import { Player, Team } from './player';
+import { Player } from './player';
 
 export type MatchStatus = 'scheduled' | 'ready' | 'live' | 'paused' | 'completed' | 'cancelled';
 
@@ -11,9 +11,20 @@ export interface Court {
   name: string; // e.g. "Court 1", "Centre Court"
   court_number: number;
   is_available: boolean;
-  current_match_id?: string;
+  current_match_id?: string | null;
+  current_match?: CourtCurrentMatch;
   created_at: string;
   updated_at: string;
+}
+
+export interface CourtCurrentMatch {
+  id: string;
+  category: string;
+  round_name: string;
+  match_number: number;
+  status: MatchStatus;
+  side_a_name?: string;
+  side_b_name?: string;
 }
 
 export interface MatchParticipant {

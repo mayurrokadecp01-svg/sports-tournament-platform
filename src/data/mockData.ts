@@ -1,12 +1,10 @@
-import { Tournament, TournamentCategory } from '../types/tournament';
-import { Player, Team } from '../types/player';
+import { Tournament } from '../types/tournament';
+import { Player } from '../types/player';
 import { Court, Match } from '../types/match';
-import { UserProfile } from '../types/user';
 
 /**
- * TEMPORARY MOCK DATA STORE (Phase 2 UI Implementation)
- * Note: These entities represent sample data for UI demonstration and
- * local state mutations before Supabase persistence in Phase 3.
+ * Temporary sample data used by the not-yet-persisted match screens and tests.
+ * Operational tournament, player, category, team, and court pages use Supabase.
  */
 
 export const INITIAL_TOURNAMENTS: Tournament[] = [
@@ -75,6 +73,7 @@ export const INITIAL_TOURNAMENTS: Tournament[] = [
         status: 'open',
       },
     ],
+    is_public: true,
     created_at: '2026-10-01T08:00:00Z',
     updated_at: '2026-11-19T08:00:00Z',
   },
@@ -119,6 +118,7 @@ export const INITIAL_TOURNAMENTS: Tournament[] = [
         status: 'open',
       },
     ],
+    is_public: true,
     created_at: '2026-10-15T10:00:00Z',
     updated_at: '2026-11-10T12:00:00Z',
   },
@@ -152,6 +152,7 @@ export const INITIAL_TOURNAMENTS: Tournament[] = [
         status: 'completed',
       },
     ],
+    is_public: true,
     created_at: '2026-09-01T08:00:00Z',
     updated_at: '2026-10-15T18:00:00Z',
   },
@@ -276,19 +277,6 @@ export const INITIAL_PLAYERS: Player[] = [
     status: 'active',
     club: 'Gopichand Badminton Academy',
     created_at: '2026-02-01T10:00:00Z',
-    updated_at: '2026-11-10T10:00:00Z',
-  },
-];
-
-export const INITIAL_TEAMS: Team[] = [
-  {
-    id: 'team-1',
-    name: 'Rankireddy / Shetty',
-    tournament_id: 'tourney-1',
-    category: 'mens_doubles',
-    player_ids: ['player-7', 'player-8'],
-    seed: 1,
-    created_at: '2026-02-10T10:00:00Z',
     updated_at: '2026-11-10T10:00:00Z',
   },
 ];
@@ -526,48 +514,5 @@ export const INITIAL_MATCHES: Match[] = [
     ],
     created_at: '2026-11-15T12:00:00Z',
     updated_at: '2026-11-18T16:20:00Z',
-  },
-];
-
-export const INITIAL_USERS: UserProfile[] = [
-  {
-    id: 'user-admin-1',
-    email: 'superadmin@smashpoint.io',
-    full_name: 'Marcus Vance',
-    role: 'super_admin',
-    organization: 'SmashPoint Global Admin',
-    phone: '+1 555 0192',
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-11-19T00:00:00Z',
-  },
-  {
-    id: 'user-tourney-1',
-    email: 'organizer@badmintonindia.org',
-    full_name: 'Pooja Narang',
-    role: 'tournament_admin',
-    organization: 'National Badminton Federation',
-    phone: '+91 98765 43210',
-    created_at: '2026-02-15T00:00:00Z',
-    updated_at: '2026-11-19T00:00:00Z',
-  },
-  {
-    id: 'user-scorer-1',
-    email: 'scorer.rajesh@badmintonreferee.org',
-    full_name: 'Rajesh Sharma',
-    role: 'scorer',
-    organization: 'BWF Certified Umpires Guild',
-    phone: '+91 99887 76655',
-    created_at: '2026-03-01T00:00:00Z',
-    updated_at: '2026-11-19T00:00:00Z',
-  },
-  {
-    id: 'user-scorer-2',
-    email: 'anita.roy@sportsdesk.org',
-    full_name: 'Anita Roy',
-    role: 'scorer',
-    organization: 'Delhi Sports Authority',
-    phone: '+91 91234 56789',
-    created_at: '2026-03-05T00:00:00Z',
-    updated_at: '2026-11-19T00:00:00Z',
   },
 ];

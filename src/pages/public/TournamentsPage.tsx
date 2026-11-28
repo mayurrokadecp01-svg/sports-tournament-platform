@@ -7,8 +7,7 @@ import {
   Users,
   ArrowRight,
   Search,
-  Filter,
-  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
@@ -16,14 +15,25 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 
 export const TournamentsPage: React.FC = () => {
-  const { tournaments } = useTournament();
+  const {
+    tournaments,
+    tournamentsLoading,
+    tournamentsError,
+    refreshTournaments,
+  } = useTournament();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
 
+  const publicTournaments = useMemo(
+    () => tournaments.filter((tournament) => tournament.is_public === true),
+    [tournaments]
+  );
+
   const filteredTournaments = useMemo(() => {
-    return tournaments.filter((t) => {
+    return publicTournaments.filter((t) => {
       const matchesSearch =
         t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         t.city.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -31,7 +41,7 @@ export const TournamentsPage: React.FC = () => {
       const matchesStatus = selectedStatus === 'all' || t.status === selectedStatus;
       return matchesSearch && matchesStatus;
     });
-  }, [tournaments, searchQuery, selectedStatus]);
+  }, [publicTournaments, searchQuery, selectedStatus]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
@@ -40,7 +50,7 @@ export const TournamentsPage: React.FC = () => {
         description="Explore ongoing, upcoming, and completed badminton tournaments. Follow match brackets, court distributions, and live results."
         badge={
           <Badge variant="secondary" className="font-bold">
-            {tournaments.length} TOURNAMENTS
+            {publicTournaments.length} TOURNAMENTS
           </Badge>
         }
       />
@@ -80,12 +90,34 @@ export const TournamentsPage: React.FC = () => {
         </div>
       </div>
 
+      {tournamentsError && (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to load tournaments</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{tournamentsError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTournaments()}>
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {/* Tournaments Grid */}
-      {filteredTournaments.length === 0 ? (
+      {tournamentsLoading ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-12 text-sm text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading tournaments...
+        </div>
+      ) : tournamentsError && tournaments.length === 0 ? null : filteredTournaments.length === 0 ? (
         <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white p-12 text-center text-slate-500">
           <Trophy className="h-10 w-10 text-slate-400 mx-auto mb-2" />
-          <h3 className="text-base font-bold text-slate-800">No tournaments match your search</h3>
-          <p className="text-xs text-slate-500 mt-1">Try adjusting your filters or keyword query.</p>
+          <h3 className="text-base font-bold text-slate-800">
+            {publicTournaments.length === 0 ? 'No published tournaments are available yet' : 'No tournaments match your search'}
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            {publicTournaments.length === 0
+              ? 'Published tournaments will appear here.'
+              : 'Try adjusting your filters or keyword query.'}
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -137,9 +169,6 @@ export const TournamentsPage: React.FC = () => {
                 </div>
 
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500">
-                    {t.categories.length} Categories
-                  </span>
                   <Link to={`/tournaments/${t.id}`}>
                     <Button size="sm" className="bg-slate-900 hover:bg-slate-800 font-bold text-xs">
                       View Bracket <ArrowRight className="h-3.5 w-3.5 ml-1" />

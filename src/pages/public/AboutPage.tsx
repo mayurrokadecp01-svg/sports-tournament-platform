@@ -2,7 +2,7 @@ import React from 'react';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Badge } from '../../components/ui/badge';
 import { Card, CardContent } from '../../components/ui/card';
-import { Trophy, Shield, Activity, Radio, CheckCircle2 } from 'lucide-react';
+import { Shield, Activity } from 'lucide-react';
 
 export const AboutPage: React.FC = () => {
   return (

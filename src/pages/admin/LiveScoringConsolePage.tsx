@@ -1,22 +1,17 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   RotateCcw,
   Pause,
   Play,
-  CheckCircle2,
-  AlertTriangle,
   MessageSquare,
   History,
-  Radio,
   Trophy,
-  Volume2,
   Maximize2,
   Minimize2,
   Send,
-  Flag,
-  Flame,
+  Loader2,
 } from 'lucide-react';
 import { BadmintonScoringEngine } from '../../features/scoring/badmintonEngine';
 import { useTournament } from '../../context/TournamentContext';
@@ -25,60 +20,140 @@ import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { Modal } from '../../components/ui/modal';
+import { supabase } from '../../lib/supabase';
+import {
+  createMatchCommentary,
+  getMatchCommentary,
+  getMatchScoreEvents,
+  recordMatchPoint,
+  undoLastMatchPoint,
+} from '../../services/scoringService';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  getPlatformSettings,
+  type PlatformSettings,
+} from '../../services/platformSettingsService';
 
 export const LiveScoringConsolePage: React.FC = () => {
   const { matchId } = useParams<{ matchId: string }>();
   const navigate = useNavigate();
   const { matches, updateMatch, updateMatchStatus } = useTournament();
 
-  const match = matches.find((m) => m.id === matchId) || matches[0];
+  const match = matches.find((m) => m.id === matchId);
+  const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
+  const { points_per_game, point_cap, lead_to_win, decider_swap_point } = settings;
 
   // Initialize pure BadmintonScoringEngine instance
-  const [engine] = useState(() => new BadmintonScoringEngine(match?.id || 'match-live', 'A'));
+  const engine = useMemo(() => new BadmintonScoringEngine(matchId ?? '', 'A', {
+    points_per_game, point_cap, lead_to_win, decider_swap_point,
+  }), [
+    matchId,
+    points_per_game,
+    point_cap,
+    lead_to_win,
+    decider_swap_point,
+  ]);
   const [liveState, setLiveState] = useState(() => engine.getLiveState());
   const [events, setEvents] = useState<ScoreEvent[]>(() => engine.getSnapshot().events);
-  const [isPaused, setIsPaused] = useState(match?.status === 'paused');
+  const [pauseOverride, setPauseOverride] = useState<boolean | null>(null);
+  const isPaused = pauseOverride ?? (match?.status === 'paused');
   const [manualCommentaryText, setManualCommentaryText] = useState('');
-  const [commentaryList, setCommentaryList] = useState<MatchCommentary[]>([
-    {
-      id: 'comm-1',
-      match_id: match?.id || 'match-live',
-      game_number: 1,
-      score_snapshot: 'Game 1: 0 - 0',
-      text: 'Official warmup completed. Match underway with Viktor Axelsen serving from Right Court.',
-      type: 'milestone',
-      created_at: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'comm-2',
-      match_id: match?.id || 'match-live',
-      game_number: 1,
-      score_snapshot: 'Game 1: 21 - 19',
-      text: 'Viktor Axelsen takes opening set 21-19 with an aggressive jump smash down the sideline.',
-      type: 'highlight',
-      created_at: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-    },
-  ]);
+  const [commentaryList, setCommentaryList] = useState<MatchCommentary[]>([]);
+  const [commentarySending, setCommentarySending] = useState(false);
+  const [commentarySent, setCommentarySent] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [scoreLoading, setScoreLoading] = useState(true);
   const [completeModalOpen, setCompleteModalOpen] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
+  const pendingPointRef = useRef<{ matchId: string; side: 'A' | 'B'; key: string } | null>(null);
+  const pendingUndoRef = useRef<{ matchId: string; key: string } | null>(null);
 
   // Sync state from engine
-  const refreshFromEngine = () => {
+  const refreshFromEngine = useCallback((databaseEvents?: ScoreEvent[]) => {
     setLiveState(engine.getLiveState());
-    setEvents(engine.getSnapshot().events);
-  };
+    setEvents(databaseEvents ?? engine.getSnapshot().events);
+  }, [engine]);
+
+  useEffect(() => {
+    if (!matchId || !match) return;
+    let active = true;
+    const reload = async () => {
+      try {
+        const [databaseEvents, commentary, latestSettings] = await Promise.all([
+          getMatchScoreEvents(matchId),
+          getMatchCommentary(matchId),
+          getPlatformSettings(),
+        ]);
+        if (!active) return;
+        setSettings(latestSettings);
+        engine.restoreFromEvents(databaseEvents);
+        refreshFromEngine(databaseEvents);
+        setCommentaryList(commentary);
+      } catch (error) {
+        if (active) setOperationError(error instanceof Error ? error.message : 'Unable to load scoring records.');
+      } finally {
+        if (active) setScoreLoading(false);
+      }
+    };
+    void reload();
+    const channel = supabase
+      .channel(`nvsport-score-${matchId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'score_events', filter: `match_id=eq.${matchId}` }, () => void reload())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'commentaries', filter: `match_id=eq.${matchId}` }, () => void reload())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'match_games', filter: `match_id=eq.${matchId}` }, () => void reload())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_settings' }, () => void reload())
+      .subscribe((channelStatus) => { if (channelStatus === 'SUBSCRIBED') void reload(); });
+    return () => { active = false; void supabase.removeChannel(channel); };
+  }, [matchId, match, engine, refreshFromEngine]);
 
   // Point scoring handler
-  const handleAwardPoint = (side: 'A' | 'B') => {
-    if (liveState.isCompleted || isPaused) return;
+  const handleAwardPoint = useCallback(async (side: 'A' | 'B') => {
+    if (!match || liveState.isCompleted || isPaused || saving) return;
+    if (pendingPointRef.current && (pendingPointRef.current.matchId !== match.id || pendingPointRef.current.side !== side)) {
+      setOperationError('A previous point submission is still awaiting confirmation. Retry the same side to safely resolve it first.');
+      return;
+    }
+    const pendingPoint = pendingPointRef.current ?? { matchId: match.id, side, key: crypto.randomUUID() };
+    pendingPointRef.current = pendingPoint;
 
+    let pointCommitted = false;
     try {
+      setSaving(true);
+      setOperationError(null);
+      await recordMatchPoint(match.id, side, pendingPoint.key);
+      pointCommitted = true;
+      pendingPointRef.current = null;
       const scoringPlayerName = side === 'A' ? match.side_a.name : match.side_b.name;
-      const event = engine.awardPoint(side, `Point won by ${scoringPlayerName}`);
-      refreshFromEngine();
+      const [databaseEvents, latestSettings] = await Promise.all([
+        getMatchScoreEvents(match.id), getPlatformSettings(),
+      ]);
+      setSettings(latestSettings);
+      engine.restoreFromEvents(databaseEvents);
+      refreshFromEngine(databaseEvents);
 
       // Generate Auto Commentary
       const snapshot = engine.getLiveState();
+      if (latestSettings.audio_beep) {
+        try {
+          const audioContext = new AudioContext();
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          oscillator.frequency.value = 880;
+          gain.gain.setValueAtTime(0.08, audioContext.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.08);
+          oscillator.connect(gain);
+          gain.connect(audioContext.destination);
+          oscillator.onended = () => { void audioContext.close(); };
+          oscillator.start();
+          oscillator.stop(audioContext.currentTime + 0.08);
+        } catch { /* Audio feedback must not affect the committed score. */ }
+      }
+
+      if (!latestSettings.auto_commentary) {
+        if (snapshot.isCompleted) setCompleteModalOpen(true);
+        return;
+      }
       let autoText = `${scoringPlayerName} wins the point (${snapshot.sideAScore} - ${snapshot.sideBScore})`;
 
       if (snapshot.isMatchPointA && side === 'A') {
@@ -90,97 +165,144 @@ export const LiveScoringConsolePage: React.FC = () => {
       } else if (snapshot.isGamePointB && side === 'B') {
         autoText = `GAME POINT for ${match.side_b.name}!`;
       } else if (snapshot.isDeuce) {
-        autoText = `DEUCE! Score level at ${snapshot.sideAScore}-${snapshot.sideBScore}. Two-point lead required.`;
-      } else if (snapshot.endsChangedInDecider && (snapshot.sideAScore === 11 || snapshot.sideBScore === 11)) {
-        autoText = `Interval reached at 11 points in deciding set. Players change ends.`;
+        autoText = `DEUCE! Score level at ${snapshot.sideAScore}-${snapshot.sideBScore}. ${latestSettings.lead_to_win}-point lead required.`;
+      } else if (snapshot.endsChangedInDecider && (snapshot.sideAScore === latestSettings.decider_swap_point || snapshot.sideBScore === latestSettings.decider_swap_point)) {
+        autoText = `Interval reached at ${latestSettings.decider_swap_point} points in deciding set. Players change ends.`;
       }
 
-      const newComm: MatchCommentary = {
-        id: `comm_${Date.now()}`,
-        match_id: match.id,
-        game_number: snapshot.currentGame,
-        score_snapshot: `G${snapshot.currentGame}: ${snapshot.sideAScore} - ${snapshot.sideBScore}`,
-        text: autoText,
-        type: snapshot.isMatchPointA || snapshot.isMatchPointB || snapshot.isDeuce ? 'highlight' : 'auto',
-        created_at: new Date().toISOString(),
-      };
-      setCommentaryList((prev) => [newComm, ...prev]);
+      try {
+        const newComm = await createMatchCommentary({
+          match_id: match.id,
+          game_number: snapshot.currentGame,
+          score_snapshot: `G${snapshot.currentGame}: ${snapshot.sideAScore} - ${snapshot.sideBScore}`,
+          text: autoText,
+          type: snapshot.isMatchPointA || snapshot.isMatchPointB || snapshot.isDeuce ? 'highlight' : 'auto',
+        });
+        setCommentaryList((prev) => [...prev, newComm]);
+      } catch (error) {
+        setOperationError(`Point saved to Supabase, but automatic commentary failed: ${error instanceof Error ? error.message : 'database error'}`);
+      }
 
       // Check if match completed
       if (snapshot.isCompleted) {
         setCompleteModalOpen(true);
-        updateMatch(match.id, {
-          status: 'completed',
-          winner_side: snapshot.winnerSide,
-        });
       }
-    } catch (err: any) {
-      alert(err.message || 'Scoring error');
+    } catch (error: unknown) {
+      setOperationError(pointCommitted
+        ? `Point saved to Supabase, but the latest score snapshot could not be refreshed. ${error instanceof Error ? error.message : ''} Wait for Realtime or reload before scoring again.`
+        : error instanceof Error ? error.message : 'Unable to save the point.');
+      if (pointCommitted) setScoreLoading(true);
+    } finally {
+      setSaving(false);
     }
-  };
+  }, [isPaused, liveState.isCompleted, match, saving, engine, refreshFromEngine]);
 
   // Undo point handler
-  const handleUndo = () => {
-    if (isPaused) return;
-    const undone = engine.undoLastAction();
-    if (undone) {
-      refreshFromEngine();
-      const current = engine.getLiveState();
-      const undoComm: MatchCommentary = {
-        id: `comm_${Date.now()}`,
-        match_id: match.id,
-        game_number: current.currentGame,
-        score_snapshot: `G${current.currentGame}: ${current.sideAScore} - ${current.sideBScore}`,
-        text: `Point corrected by official umpire. Score reinstated to ${current.sideAScore} - ${current.sideBScore}.`,
-        type: 'auto',
-        created_at: new Date().toISOString(),
-      };
-      setCommentaryList((prev) => [undoComm, ...prev]);
+  const handleUndo = useCallback(async () => {
+    if (!match || isPaused || saving) return;
+    if (pendingUndoRef.current && pendingUndoRef.current.matchId !== match.id) {
+      setOperationError('A previous correction is still awaiting confirmation. Reload this match before correcting another match.');
+      return;
     }
-  };
+    const pendingUndo = pendingUndoRef.current ?? { matchId: match.id, key: crypto.randomUUID() };
+    pendingUndoRef.current = pendingUndo;
+    setSaving(true);
+    setOperationError(null);
+    let correctionCommitted = false;
+    try {
+      const undoEvent = await undoLastMatchPoint(match.id, pendingUndo.key);
+      correctionCommitted = true;
+      pendingUndoRef.current = null;
+      const latestSettings = await getPlatformSettings();
+      setSettings(latestSettings);
+      if (latestSettings.auto_commentary) {
+        await createMatchCommentary({
+          match_id: match.id,
+          game_number: undoEvent.game_number,
+          score_snapshot: `G${undoEvent.game_number}: ${undoEvent.side_a_score} - ${undoEvent.side_b_score}`,
+          text: 'The match official corrected the last point.',
+          type: 'auto',
+        });
+      }
+      const [databaseEvents, commentary] = await Promise.all([
+        getMatchScoreEvents(match.id), getMatchCommentary(match.id),
+      ]);
+      engine.restoreFromEvents(databaseEvents);
+      refreshFromEngine(databaseEvents);
+      setCommentaryList(commentary);
+    } catch (error) {
+      setOperationError(correctionCommitted
+        ? `Score correction saved to Supabase, but the latest snapshot could not be refreshed. ${error instanceof Error ? error.message : ''}`
+        : error instanceof Error ? error.message : 'Unable to undo the last point.');
+      if (correctionCommitted) setScoreLoading(true);
+    } finally { setSaving(false); }
+  }, [match, isPaused, saving, engine, refreshFromEngine]);
 
   // Pause / Resume handler
-  const handleTogglePause = () => {
+  const handleTogglePause = useCallback(async () => {
+    if (!match || saving) return;
     const nextPaused = !isPaused;
-    setIsPaused(nextPaused);
-    updateMatchStatus(match.id, nextPaused ? 'paused' : 'live');
-    const comm: MatchCommentary = {
-      id: `comm_${Date.now()}`,
-      match_id: match.id,
-      game_number: liveState.currentGame,
-      score_snapshot: `G${liveState.currentGame}: ${liveState.sideAScore} - ${liveState.sideBScore}`,
-      text: nextPaused ? 'Match temporarily paused by umpire (medical/timeout).' : 'Match resumed.',
-      type: 'milestone',
-      created_at: new Date().toISOString(),
-    };
-    setCommentaryList((prev) => [comm, ...prev]);
-  };
+    setSaving(true);
+    setOperationError(null);
+    let statusCommitted = false;
+    try {
+    await updateMatchStatus(match.id, nextPaused ? 'paused' : 'live');
+    statusCommitted = true;
+    setPauseOverride(nextPaused);
+    const latestSettings = await getPlatformSettings();
+    setSettings(latestSettings);
+    if (latestSettings.auto_commentary) {
+      const comm = await createMatchCommentary({
+        match_id: match.id,
+        game_number: liveState.currentGame,
+        score_snapshot: `G${liveState.currentGame}: ${liveState.sideAScore} - ${liveState.sideBScore}`,
+        text: nextPaused ? 'Match temporarily paused by umpire (medical/timeout).' : 'Match resumed.',
+        type: 'milestone',
+      });
+      setCommentaryList((prev) => [...prev, comm]);
+    }
+    } catch (error) {
+      setOperationError(statusCommitted
+        ? `Match status was saved, but its commentary could not be refreshed. ${error instanceof Error ? error.message : ''}`
+        : error instanceof Error ? error.message : 'Unable to update match status.');
+    }
+    finally { setSaving(false); }
+  }, [match, saving, isPaused, liveState.currentGame, liveState.sideAScore, liveState.sideBScore, updateMatchStatus]);
 
   // Add manual commentary
-  const handleAddManualCommentary = (e: React.FormEvent) => {
+  const handleAddManualCommentary = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualCommentaryText.trim()) return;
+    if (!manualCommentaryText.trim() || commentarySending) return;
 
-    const newComm: MatchCommentary = {
-      id: `comm_${Date.now()}`,
+    if (!match) return;
+    setCommentarySending(true);
+    setCommentarySent(false);
+    setOperationError(null);
+    try {
+    const newComm = await createMatchCommentary({
       match_id: match.id,
       game_number: liveState.currentGame,
       score_snapshot: `G${liveState.currentGame}: ${liveState.sideAScore} - ${liveState.sideBScore}`,
       text: manualCommentaryText.trim(),
       type: 'manual',
-      created_at: new Date().toISOString(),
-    };
-    setCommentaryList((prev) => [newComm, ...prev]);
+    });
+    setCommentaryList((prev) => [...prev, newComm]);
     setManualCommentaryText('');
+    setCommentarySent(true);
+    } catch (error) { setOperationError(error instanceof Error ? error.message : 'Unable to save commentary.'); }
+    finally { setCommentarySending(false); }
   };
 
-  const handleFinishMatch = () => {
-    updateMatch(match.id, {
+  const handleFinishMatch = async () => {
+    if (!match) return;
+    try {
+    await updateMatch(match.id, {
       status: 'completed',
       winner_side: liveState.winnerSide || 'A',
     });
     setCompleteModalOpen(false);
     navigate('/admin/matches');
+    } catch (error) { setOperationError(error instanceof Error ? error.message : 'Unable to complete the match.'); }
   };
 
   // Keyboard shortcuts (A for Side A, B for Side B, U or Z for Undo, Space for Pause)
@@ -190,20 +312,22 @@ export const LiveScoringConsolePage: React.FC = () => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) return;
 
       if (e.key === 'a' || e.key === 'A' || e.key === '1') {
-        handleAwardPoint('A');
+        void handleAwardPoint('A');
       } else if (e.key === 'b' || e.key === 'B' || e.key === '2') {
-        handleAwardPoint('B');
+        void handleAwardPoint('B');
       } else if (e.key === 'u' || e.key === 'U' || (e.ctrlKey && e.key === 'z')) {
-        handleUndo();
+        void handleUndo();
       } else if (e.key === ' ') {
         e.preventDefault();
-        handleTogglePause();
+        void handleTogglePause();
       }
     };
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [liveState, isPaused]);
+  }, [liveState, isPaused, handleAwardPoint, handleTogglePause, handleUndo]);
+
+  if (!match) return <div role="alert" className="m-6 rounded-xl border border-slate-700 bg-slate-900 p-6 text-sm text-slate-300">{matches.length === 0 ? 'No match records are available. Refresh the matches page after scheduling a fixture.' : 'This match is unavailable to your account.'}</div>;
 
   return (
     <div
@@ -224,10 +348,10 @@ export const LiveScoringConsolePage: React.FC = () => {
           <div className="h-4 w-px bg-slate-800" />
           <div className="flex items-center gap-2">
             <Badge variant="live" className="text-[10px] tracking-wide">
-              {isPaused ? 'PAUSED' : 'LIVE UMPIRE'}
+            {isPaused ? 'PAUSED' : 'LIVE UMPIRE'}
             </Badge>
             <span className="text-xs sm:text-sm font-bold text-slate-200">
-              {match.court_name || 'Court 1'} • {match.category.replace('_', ' ').toUpperCase()} ({match.round_name})
+              {match.court_name || 'Unassigned court'} • {match.category.replace('_', ' ').toUpperCase()} ({match.round_name})
             </span>
           </div>
         </div>
@@ -265,7 +389,8 @@ export const LiveScoringConsolePage: React.FC = () => {
           <Button
             size="sm"
             variant={isPaused ? 'sports' : 'outline'}
-            onClick={handleTogglePause}
+            onClick={() => void handleTogglePause()}
+            disabled={saving}
             className={`h-8 px-3 text-xs font-bold ${
               isPaused
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -286,13 +411,16 @@ export const LiveScoringConsolePage: React.FC = () => {
           <Button
             size="sm"
             onClick={handleUndo}
-            disabled={!liveState.canUndo || isPaused}
+            disabled={!liveState.canUndo || isPaused || saving || scoreLoading}
             className="border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700 hover:text-white h-8 px-3 text-xs font-bold disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5 mr-1" /> Undo
           </Button>
         </div>
       </header>
+
+      {operationError && <div role="alert" className="mx-4 mt-3 rounded-xl border border-red-800 bg-red-950 p-3 text-sm text-red-200">{operationError}</div>}
+      {scoreLoading && <div role="status" className="mx-4 mt-3 rounded-xl border border-slate-700 bg-slate-900 p-3 text-sm text-slate-300">Loading persisted score state…</div>}
 
       {/* Main Scoring Arena */}
       <div className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full flex flex-col justify-between gap-6">
@@ -357,7 +485,7 @@ export const LiveScoringConsolePage: React.FC = () => {
                 {match.side_a.name}
               </h2>
               <p className="text-xs text-slate-400 mt-1 font-semibold">
-                {match.side_a.country || 'IND'} {match.side_a.seed && `• Seed ${match.side_a.seed}`}
+                {match.side_a.country || '—'} {match.side_a.seed && `• Seed ${match.side_a.seed}`}
               </p>
             </div>
 
@@ -374,8 +502,8 @@ export const LiveScoringConsolePage: React.FC = () => {
 
             {/* Tap Target Button */}
             <button
-              onClick={() => handleAwardPoint('A')}
-              disabled={liveState.isCompleted || isPaused}
+              onClick={() => void handleAwardPoint('A')}
+              disabled={liveState.isCompleted || isPaused || saving || scoreLoading}
               className="w-full h-20 rounded-2xl bg-lime-500 hover:bg-lime-400 active:scale-[0.98] text-slate-950 font-black text-xl shadow-lg transition-transform flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span>+1 POINT TO {match.side_a.name.toUpperCase()}</span>
@@ -412,7 +540,7 @@ export const LiveScoringConsolePage: React.FC = () => {
                 {match.side_b.name}
               </h2>
               <p className="text-xs text-slate-400 mt-1 font-semibold">
-                {match.side_b.country || 'MAS'} {match.side_b.seed && `• Seed ${match.side_b.seed}`}
+                {match.side_b.country || '—'} {match.side_b.seed && `• Seed ${match.side_b.seed}`}
               </p>
             </div>
 
@@ -429,8 +557,8 @@ export const LiveScoringConsolePage: React.FC = () => {
 
             {/* Tap Target Button */}
             <button
-              onClick={() => handleAwardPoint('B')}
-              disabled={liveState.isCompleted || isPaused}
+              onClick={() => void handleAwardPoint('B')}
+              disabled={liveState.isCompleted || isPaused || saving || scoreLoading}
               className="w-full h-20 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white font-black text-xl shadow-lg transition-transform flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span>+1 POINT TO {match.side_b.name.toUpperCase()}</span>
@@ -457,19 +585,22 @@ export const LiveScoringConsolePage: React.FC = () => {
                   placeholder="Enter custom rally observation or match incident..."
                   className="bg-slate-950 border-slate-700 text-white placeholder:text-slate-500 text-xs"
                 />
-                <Button type="submit" size="sm" className="bg-blue-600 hover:bg-blue-500 font-bold shrink-0">
-                  <Send className="h-3.5 w-3.5 mr-1" /> Post
+                <Button type="submit" size="sm" disabled={commentarySending || !manualCommentaryText.trim()} className="bg-blue-600 hover:bg-blue-500 font-bold shrink-0">
+                  {commentarySending ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1 h-3.5 w-3.5" />}
+                  {commentarySending ? 'Sending…' : 'Post'}
                 </Button>
               </form>
+              {commentarySent && <p role="status" className="mt-2 text-[11px] font-semibold text-emerald-400">Commentary saved.</p>}
             </div>
 
             <div className="mt-4 max-h-40 overflow-y-auto space-y-2 pr-1">
-              {commentaryList.slice(0, 4).map((c) => (
+              {commentaryList.slice(-4).map((c) => (
                 <div key={c.id} className="text-xs bg-slate-950/60 p-2.5 rounded-lg border border-slate-800">
                   <div className="flex items-center justify-between text-[10px] text-slate-400 mb-0.5">
                     <span className="font-mono font-bold text-lime-400">{c.score_snapshot}</span>
                     <span>{new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
+                  <p className="mb-0.5 text-[10px] text-slate-500">{c.author_name || 'Match official'}</p>
                   <p className="text-slate-300">{c.text}</p>
                 </div>
               ))}

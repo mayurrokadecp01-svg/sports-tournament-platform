@@ -15,7 +15,6 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { ADMIN_NAV_ITEMS } from '../../config/navigation';
-import { Badge } from '../ui/badge';
 
 const iconMap: Record<string, React.ReactNode> = {
   LayoutDashboard: <LayoutDashboard className="h-5 w-5" />,

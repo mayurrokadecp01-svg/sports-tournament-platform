@@ -1,15 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Calendar, Search, Medal, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Search, Medal, ArrowRight } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent } from '../../components/ui/card';
+import { Card } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
 
 export const ResultsPage: React.FC = () => {
-  const { matches, tournaments } = useTournament();
+  const { matches, tournaments, matchesLoading, matchesError, refreshMatches } = useTournament();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTournament, setSelectedTournament] = useState('all');
 
@@ -36,6 +36,9 @@ export const ResultsPage: React.FC = () => {
           </Badge>
         }
       />
+
+      {matchesError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{matchesError} <button className="ml-2 underline" onClick={() => void refreshMatches()}>Retry</button></div>}
+      {matchesLoading && <p role="status" className="text-sm text-slate-500">Loading persisted results…</p>}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-4 justify-between items-stretch sm:items-center bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
@@ -66,7 +69,7 @@ export const ResultsPage: React.FC = () => {
       </div>
 
       {/* Completed Results Cards */}
-      {completedMatches.length === 0 ? (
+      {!matchesLoading && completedMatches.length === 0 ? (
         <Card className="p-12 text-center text-slate-500 border-slate-200">
           <Medal className="h-10 w-10 text-slate-400 mx-auto mb-2" />
           <h3 className="text-base font-bold text-slate-800">No completed matches found</h3>
@@ -74,7 +77,7 @@ export const ResultsPage: React.FC = () => {
             Matches currently in progress will appear here once officially concluded by umpires.
           </p>
         </Card>
-      ) : (
+      ) : completedMatches.length > 0 ? (
         <div className="space-y-4">
           {completedMatches.map((m) => {
             const winnerIsA = m.winner_side === 'A';
@@ -89,7 +92,7 @@ export const ResultsPage: React.FC = () => {
                         FINAL
                       </Badge>
                       <span className="text-xs font-bold text-slate-500">
-                        {m.tournament_name || 'National Open 2026'} • {m.round_name} • {m.category.replace('_', ' ').toUpperCase()}
+                        {m.tournament_name || 'Tournament'} • {m.round_name} • {m.category.replace('_', ' ').toUpperCase()}
                       </span>
                     </div>
 
@@ -98,7 +101,7 @@ export const ResultsPage: React.FC = () => {
                       <div className="flex items-center gap-3">
                         {winnerIsA && <Medal className="h-4 w-4 text-amber-500 shrink-0" />}
                         <span className={`text-base ${winnerIsA ? 'font-black text-slate-900' : 'text-slate-600'}`}>
-                          {m.side_a.name} ({m.side_a.country || 'IND'})
+                          {m.side_a.name} ({m.side_a.country || '—'})
                         </span>
                         {winnerIsA && (
                           <Badge variant="success" className="text-[9px] px-1.5 py-0 font-bold">
@@ -111,7 +114,7 @@ export const ResultsPage: React.FC = () => {
                       <div className="flex items-center gap-3">
                         {winnerIsB && <Medal className="h-4 w-4 text-amber-500 shrink-0" />}
                         <span className={`text-base ${winnerIsB ? 'font-black text-slate-900' : 'text-slate-600'}`}>
-                          {m.side_b.name} ({m.side_b.country || 'MAS'})
+                          {m.side_b.name} ({m.side_b.country || '—'})
                         </span>
                         {winnerIsB && (
                           <Badge variant="success" className="text-[9px] px-1.5 py-0 font-bold">
@@ -143,7 +146,7 @@ export const ResultsPage: React.FC = () => {
             );
           })}
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

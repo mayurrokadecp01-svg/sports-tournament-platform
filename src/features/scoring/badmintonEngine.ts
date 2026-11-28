@@ -1,4 +1,13 @@
 import { BadmintonLiveState, ScoreEvent, ScoringSide } from '../../types/scoring';
+import type { PlatformSettings } from '../../services/platformSettingsService';
+
+type ScoringRules = Pick<PlatformSettings, 'points_per_game' | 'point_cap' | 'lead_to_win' | 'decider_swap_point'>;
+const DEFAULT_RULES: ScoringRules = {
+  points_per_game: 21,
+  point_cap: 30,
+  lead_to_win: 2,
+  decider_swap_point: 11,
+};
 
 export interface BadmintonGameHistory {
   gameNumber: number;
@@ -30,8 +39,10 @@ export interface BadmintonMatchSnapshot {
 
 export class BadmintonScoringEngine {
   private state: BadmintonMatchSnapshot;
+  private readonly rules: ScoringRules;
 
-  constructor(matchId: string, initialServer: ScoringSide = 'A') {
+  constructor(matchId: string, initialServer: ScoringSide = 'A', rules: ScoringRules = DEFAULT_RULES) {
+    this.rules = rules;
     this.state = {
       matchId,
       currentGame: 1,
@@ -57,6 +68,17 @@ export class BadmintonScoringEngine {
 
   public getSnapshot(): BadmintonMatchSnapshot {
     return JSON.parse(JSON.stringify(this.state));
+  }
+
+  /** Rebuild a console snapshot from committed database point events. */
+  public restoreFromEvents(events: ScoreEvent[]): void {
+    const undoneIds = new Set(events.filter((event) => event.type === 'point_undone' && event.undone_event_id).map((event) => event.undone_event_id!));
+    this.resetToInitial('A');
+    for (const event of [...events].sort((a, b) => a.event_number - b.event_number)) {
+      if (event.type === 'point_awarded' && event.awarded_to && !undoneIds.has(event.id)) {
+        this.awardPoint(event.awarded_to, event.description);
+      }
+    }
   }
 
   public getLiveState(): BadmintonLiveState {
@@ -100,12 +122,12 @@ export class BadmintonScoringEngine {
     const serverScore = side === 'A' ? this.state.sideAScore : this.state.sideBScore;
     this.state.serverCourt = serverScore % 2 === 0 ? 'right' : 'left';
 
-    // Check 11-point end change in deciding game 3
+    // Check the configured end change in deciding game 3.
     let note = description;
     if (this.state.currentGame === 3 && !this.state.endsChangedInDecider) {
-      if (this.state.sideAScore >= 11 || this.state.sideBScore >= 11) {
+      if (this.state.sideAScore >= this.rules.decider_swap_point || this.state.sideBScore >= this.rules.decider_swap_point) {
         this.state.endsChangedInDecider = true;
-        note = note ? `${note} (Ends changed at 11 points)` : 'Change of ends at 11 points in deciding game';
+        note = note ? `${note} (Ends changed at ${this.rules.decider_swap_point} points)` : `Change of ends at ${this.rules.decider_swap_point} points in deciding game`;
       }
     }
 
@@ -163,13 +185,12 @@ export class BadmintonScoringEngine {
   }
 
   private checkGameWinner(scoreA: number, scoreB: number): ScoringSide | null {
-    // 30-point sudden death cap
-    if (scoreA === 30) return 'A';
-    if (scoreB === 30) return 'B';
+    // Configured sudden-death cap.
+    if (scoreA >= this.rules.point_cap) return 'A';
+    if (scoreB >= this.rules.point_cap) return 'B';
 
-    // Must reach 21 with a 2-point lead
-    if (scoreA >= 21 && scoreA - scoreB >= 2) return 'A';
-    if (scoreB >= 21 && scoreB - scoreA >= 2) return 'B';
+    if (scoreA >= this.rules.points_per_game && scoreA - scoreB >= this.rules.lead_to_win) return 'A';
+    if (scoreB >= this.rules.points_per_game && scoreB - scoreA >= this.rules.lead_to_win) return 'B';
 
     return null;
   }
@@ -224,13 +245,12 @@ export class BadmintonScoringEngine {
 
     const { sideAScore: a, sideBScore: b, gamesWonA, gamesWonB } = this.state;
 
-    // Deuce: 20-20 or above (prior to 30) where scores are tied
-    this.state.isDeuce = a >= 20 && b >= 20 && a === b;
+    this.state.isDeuce = a >= this.rules.points_per_game - 1 && b >= this.rules.points_per_game - 1 && a === b;
 
     // Game point check
     const isGamePointForScore = (myScore: number, oppScore: number): boolean => {
-      if (myScore === 29 && oppScore === 29) return true; // at 29-29 next point wins
-      if (myScore >= 20 && myScore - oppScore >= 1) return true;
+      if (myScore === this.rules.point_cap - 1 && oppScore === this.rules.point_cap - 1) return true;
+      if (myScore >= this.rules.points_per_game - 1 && myScore - oppScore >= this.rules.lead_to_win - 1) return true;
       return false;
     };
 

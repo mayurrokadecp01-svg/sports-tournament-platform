@@ -23,6 +23,8 @@ export interface TournamentCategory {
   entry_fee?: number;
   prize_pool?: string;
   status: 'open' | 'closed' | 'in_progress' | 'completed';
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface Tournament {
@@ -44,10 +46,12 @@ export interface Tournament {
   organizer_id?: string;
   contact_email?: string;
   contact_phone?: string;
+  /** Categories are loaded from tournament_categories. */
   categories: TournamentCategory[];
   total_courts: number;
   total_players: number;
   total_matches: number;
+  is_public: boolean;
   created_at: string;
   updated_at: string;
 }

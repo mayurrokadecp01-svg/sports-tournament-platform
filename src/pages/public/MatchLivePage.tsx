@@ -1,31 +1,51 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
   Radio,
   Share2,
-  Activity,
-  Trophy,
-  Calendar,
-  Clock,
   Check,
-  Flame,
-  Volume2,
-  Eye,
-  MapPin,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
+import { supabase } from '../../lib/supabase';
+import { getMatchCommentary, getMatchScoreEvents } from '../../services/scoringService';
+import type { MatchCommentary, ScoreEvent } from '../../types/scoring';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 
 export const MatchLivePage: React.FC = () => {
   const { matchId } = useParams<{ matchId: string }>();
-  const { matches } = useTournament();
+  const { matches, matchesLoading, matchesError, refreshMatches } = useTournament();
   const [copied, setCopied] = useState(false);
+  const [commentary, setCommentary] = useState<MatchCommentary[]>([]);
+  const [lastEvent, setLastEvent] = useState<ScoreEvent | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
 
-  // Pick active match or fallback
-  const match = matches.find((m) => m.id === matchId) || matches[0];
+  const match = matches.find((m) => m.id === matchId);
+
+  useEffect(() => {
+    if (!matchId || !match) return;
+    let active = true;
+    const reloadFeed = async () => {
+      try {
+        const [events, commentaries] = await Promise.all([getMatchScoreEvents(matchId), getMatchCommentary(matchId)]);
+        if (active) {
+          setLastEvent(events.at(-1) ?? null);
+          setCommentary(commentaries);
+          setFeedError(null);
+        }
+      } catch (error) {
+        if (active) setFeedError(error instanceof Error ? error.message : 'Unable to load the match timeline.');
+      }
+    };
+    void reloadFeed();
+    const channel = supabase.channel(`nvsport-public-match-${matchId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'score_events', filter: `match_id=eq.${matchId}` }, () => void reloadFeed())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'commentaries', filter: `match_id=eq.${matchId}` }, () => void reloadFeed())
+      .subscribe((channelStatus) => { if (channelStatus === 'SUBSCRIBED') void reloadFeed(); });
+    return () => { active = false; void supabase.removeChannel(channel); };
+  }, [matchId, match]);
 
   const handleShare = () => {
     if (navigator.clipboard) {
@@ -34,6 +54,8 @@ export const MatchLivePage: React.FC = () => {
       setTimeout(() => setCopied(false), 2000);
     }
   };
+
+  if (!match) return <div className="mx-auto max-w-7xl px-4 py-8 text-sm text-slate-600">{matchesLoading ? 'Loading match data…' : matchesError ? <span role="alert">{matchesError} <button className="underline" onClick={() => void refreshMatches()}>Retry</button></span> : 'This match is not publicly available.'}</div>;
 
   const isLive = match.status === 'live';
   const isCompleted = match.status === 'completed';
@@ -87,14 +109,14 @@ export const MatchLivePage: React.FC = () => {
               </Badge>
             )}
             <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              {match.tournament_name || 'National Badminton Open 2026'}
+              {match.tournament_name || 'Tournament'}
             </span>
           </div>
 
           <div className="flex items-center gap-4 text-xs text-slate-400">
             <span className="flex items-center gap-1.5 text-emerald-400 font-mono">
               <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-              {match.court_name || 'Court 1'}
+              {match.court_name || 'Unassigned court'}
             </span>
             <span>•</span>
             <span className="font-semibold text-slate-300">
@@ -112,18 +134,18 @@ export const MatchLivePage: React.FC = () => {
                 <h2 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
                   {match.side_a.name}
                 </h2>
-                {isLive && <span className="h-3 w-3 rounded-full bg-lime-400 animate-ping" title="Serving" />}
+                {isLive && lastEvent?.server_side === 'A' && <span className="h-3 w-3 rounded-full bg-lime-400 animate-ping" title="Serving" />}
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
                 <span className="bg-slate-800 px-2 py-0.5 rounded font-mono text-slate-300">
-                  {match.side_a.country || 'DEN'}
+                  {match.side_a.country || '—'}
                 </span>
                 {match.side_a.seed && <span>Seed {match.side_a.seed}</span>}
               </div>
             </div>
             <div className="text-right md:ml-auto">
               <span className="text-6xl sm:text-7xl font-black font-mono text-lime-400">
-                {match.games[match.current_game - 1]?.sideAScore ?? 19}
+                {match.games[match.current_game - 1]?.sideAScore ?? 0}
               </span>
             </div>
           </div>
@@ -154,17 +176,18 @@ export const MatchLivePage: React.FC = () => {
           <div className="md:col-span-5 flex items-center justify-between md:justify-end gap-4">
             <div className="text-left md:mr-auto">
               <span className="text-6xl sm:text-7xl font-black font-mono text-slate-200">
-                {match.games[match.current_game - 1]?.sideBScore ?? 18}
+                {match.games[match.current_game - 1]?.sideBScore ?? 0}
               </span>
             </div>
             <div className="space-y-1 text-right">
               <h2 className="text-2xl sm:text-4xl font-black text-white tracking-tight">
                 {match.side_b.name}
               </h2>
+              {isLive && lastEvent?.server_side === 'B' && <span className="inline-block h-3 w-3 rounded-full bg-blue-400 animate-ping" title="Serving" />}
               <div className="flex items-center justify-end gap-2 text-xs text-slate-400 font-medium">
                 {match.side_b.seed && <span>Seed {match.side_b.seed}</span>}
                 <span className="bg-slate-800 px-2 py-0.5 rounded font-mono text-slate-300">
-                  {match.side_b.country || 'MAS'}
+                  {match.side_b.country || '—'}
                 </span>
               </div>
             </div>
@@ -175,12 +198,12 @@ export const MatchLivePage: React.FC = () => {
         <div className="pt-6 border-t border-slate-800/80 flex flex-wrap items-center justify-between text-xs text-slate-400 gap-4">
           <div className="flex items-center gap-2">
             <span className="text-slate-500 font-bold uppercase text-[10px]">Umpire:</span>
-            <span className="text-slate-300">{match.scorer_name || 'BWF Certified Umpire'}</span>
+            <span className="text-slate-300">{match.scorer_name || 'Unassigned'}</span>
           </div>
           <div className="flex items-center gap-4">
             <span>Standard BWF 21-pt / 30-cap scoring rules</span>
             <span>•</span>
-            <span className="text-emerald-400 font-semibold">Simultaneous Spectators: 1,482 Watching</span>
+            <span>{match.status.toUpperCase()}</span>
           </div>
         </div>
       </div>
@@ -249,36 +272,14 @@ export const MatchLivePage: React.FC = () => {
               </div>
             </CardHeader>
             <CardContent className="p-6 space-y-3.5 max-h-[480px] overflow-y-auto">
-              <div className="flex gap-3 text-xs p-3 rounded-xl bg-lime-50/70 border border-lime-200 text-slate-800">
-                <span className="font-mono font-bold text-lime-800 shrink-0">G3: 19 - 18</span>
-                <p>
-                  <strong>Viktor Axelsen</strong> delivers a blistering 398 km/h smash straight down the center line to reclaim service!
-                </p>
-              </div>
-              <div className="flex gap-3 text-xs p-3 rounded-xl bg-white border border-slate-200 text-slate-700">
-                <span className="font-mono font-bold text-slate-500 shrink-0">G3: 18 - 18</span>
-                <p>
-                  Unforced net error by Axelsen. Score tied once again in this thrilling final game!
-                </p>
-              </div>
-              <div className="flex gap-3 text-xs p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-slate-800">
-                <span className="font-mono font-bold text-blue-700 shrink-0">G3: 18 - 17</span>
-                <p>
-                  Incredible 34-shot rally featuring defensive diving retrieves by Lee Zii Jia.
-                </p>
-              </div>
-              <div className="flex gap-3 text-xs p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-slate-600">
-                <span className="font-mono font-bold text-slate-500 shrink-0">G3: 11 - 10</span>
-                <p>
-                  Interval reached at 11 points. Official end change initiated by umpire.
-                </p>
-              </div>
-              <div className="flex gap-3 text-xs p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-slate-600">
-                <span className="font-mono font-bold text-slate-500 shrink-0">G2: 18 - 21</span>
-                <p>
-                  Lee Zii Jia closes out Game 2 to level the match at 1 set all.
-                </p>
-              </div>
+              {feedError && <p role="alert" className="text-xs text-red-700">{feedError}</p>}
+              {commentary.length === 0 && !feedError && <p className="text-xs text-slate-500">No commentary has been posted for this match.</p>}
+              {commentary.map((item) => (
+                <div key={item.id} className="flex gap-3 text-xs p-3 rounded-xl bg-white border border-slate-200 text-slate-700">
+                  <span className="font-mono font-bold text-slate-500 shrink-0">{item.score_snapshot}</span>
+                  <div><p>{item.text}</p><time className="mt-1 block text-[10px] text-slate-400">{new Date(item.created_at).toLocaleString()}</time></div>
+                </div>
+              ))}
             </CardContent>
           </Card>
         </div>

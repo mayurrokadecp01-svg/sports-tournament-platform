@@ -1,33 +1,74 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Settings,
-  Shield,
   Activity,
-  Layers,
-  Bell,
   Save,
   CheckCircle2,
   Database,
+  AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
+import { supabase } from '../../lib/supabase';
+import {
+  DEFAULT_PLATFORM_SETTINGS,
+  getPlatformSettings,
+  savePlatformSettings,
+  type PlatformSettings,
+} from '../../services/platformSettingsService';
 
 export const AdminSettingsPage: React.FC = () => {
-  const [pointsPerGame, setPointsPerGame] = useState(21);
-  const [pointCap, setPointCap] = useState(30);
-  const [leadToWin, setLeadToWin] = useState(2);
-  const [deciderSwapPoint, setDeciderSwapPoint] = useState(11);
-  const [audioBeep, setAudioBeep] = useState(true);
-  const [autoCommentary, setAutoCommentary] = useState(true);
+  const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const refreshSettings = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setSettings(await getPlatformSettings());
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'Unable to load platform settings.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // This effect synchronizes a persisted settings snapshot and a Realtime channel.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refreshSettings();
+    const channel = supabase
+      .channel('nvsport-platform-settings')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'platform_settings' }, () => void refreshSettings())
+      .subscribe((status) => {
+        setRealtimeConnected(status === 'SUBSCRIBED');
+        if (status === 'SUBSCRIBED') void refreshSettings();
+      });
+    return () => { void supabase.removeChannel(channel); };
+  }, [refreshSettings]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    setSaving(true);
+    setSaveError(null);
+    setSaved(false);
+    try {
+      setSettings(await savePlatformSettings(settings, settings.updated_at));
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save platform settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -38,6 +79,9 @@ export const AdminSettingsPage: React.FC = () => {
       />
 
       <form onSubmit={handleSave} className="space-y-6">
+        {loadError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="mr-2 inline h-4 w-4" />{loadError}<button type="button" className="ml-2 underline" onClick={() => void refreshSettings()}>Retry</button></div>}
+        {saveError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="mr-2 inline h-4 w-4" />{saveError}</div>}
+        {loading && <p role="status" className="text-sm text-slate-500">Loading settings from the database…</p>}
         {/* Badminton Rule Settings */}
         <Card className="border-slate-200 bg-white">
           <CardHeader className="border-b border-slate-100 pb-4">
@@ -54,8 +98,8 @@ export const AdminSettingsPage: React.FC = () => {
                 </label>
                 <Input
                   type="number"
-                  value={pointsPerGame}
-                  onChange={(e) => setPointsPerGame(parseInt(e.target.value) || 21)}
+                  value={settings.points_per_game}
+                  onChange={(e) => setSettings((current) => ({ ...current, points_per_game: Number(e.target.value) }))}
                 />
                 <span className="text-[11px] text-slate-400 mt-0.5 block">Standard: 21 points</span>
               </div>
@@ -66,8 +110,8 @@ export const AdminSettingsPage: React.FC = () => {
                 </label>
                 <Input
                   type="number"
-                  value={pointCap}
-                  onChange={(e) => setPointCap(parseInt(e.target.value) || 30)}
+                  value={settings.point_cap}
+                  onChange={(e) => setSettings((current) => ({ ...current, point_cap: Number(e.target.value) }))}
                 />
                 <span className="text-[11px] text-slate-400 mt-0.5 block">BWF Cap: 30 points</span>
               </div>
@@ -78,8 +122,8 @@ export const AdminSettingsPage: React.FC = () => {
                 </label>
                 <Input
                   type="number"
-                  value={leadToWin}
-                  onChange={(e) => setLeadToWin(parseInt(e.target.value) || 2)}
+                  value={settings.lead_to_win}
+                  onChange={(e) => setSettings((current) => ({ ...current, lead_to_win: Number(e.target.value) }))}
                 />
                 <span className="text-[11px] text-slate-400 mt-0.5 block">Standard: 2-point lead</span>
               </div>
@@ -90,8 +134,8 @@ export const AdminSettingsPage: React.FC = () => {
                 </label>
                 <Input
                   type="number"
-                  value={deciderSwapPoint}
-                  onChange={(e) => setDeciderSwapPoint(parseInt(e.target.value) || 11)}
+                  value={settings.decider_swap_point}
+                  onChange={(e) => setSettings((current) => ({ ...current, decider_swap_point: Number(e.target.value) }))}
                 />
                 <span className="text-[11px] text-slate-400 mt-0.5 block">Standard: 11 points</span>
               </div>
@@ -117,8 +161,8 @@ export const AdminSettingsPage: React.FC = () => {
               </div>
               <input
                 type="checkbox"
-                checked={autoCommentary}
-                onChange={(e) => setAutoCommentary(e.target.checked)}
+                checked={settings.auto_commentary}
+                onChange={(e) => setSettings((current) => ({ ...current, auto_commentary: e.target.checked }))}
                 className="h-4 w-4 rounded text-blue-600"
               />
             </div>
@@ -132,8 +176,8 @@ export const AdminSettingsPage: React.FC = () => {
               </div>
               <input
                 type="checkbox"
-                checked={audioBeep}
-                onChange={(e) => setAudioBeep(e.target.checked)}
+                checked={settings.audio_beep}
+                onChange={(e) => setSettings((current) => ({ ...current, audio_beep: e.target.checked }))}
                 className="h-4 w-4 rounded text-blue-600"
               />
             </div>
@@ -154,12 +198,12 @@ export const AdminSettingsPage: React.FC = () => {
               <span className="font-semibold text-slate-900">PostgreSQL 16 (Normalized Schema)</span>
             </div>
             <div className="flex items-center justify-between">
-              <span>Row Level Security (RLS):</span>
-              <Badge variant="success" className="text-[10px]">Least-Privilege Active</Badge>
+              <span>Settings database access:</span>
+              <Badge variant={loadError ? 'outline' : 'success'} className="text-[10px]">{loadError ? 'Unavailable' : 'Available'}</Badge>
             </div>
             <div className="flex items-center justify-between">
               <span>Realtime Broadcast:</span>
-              <Badge variant="secondary" className="text-[10px]">WebSocket Ready</Badge>
+              <Badge variant={realtimeConnected ? 'success' : 'outline'} className="text-[10px]">{realtimeConnected ? 'Connected' : 'Reconnecting'}</Badge>
             </div>
           </CardContent>
         </Card>
@@ -170,8 +214,8 @@ export const AdminSettingsPage: React.FC = () => {
               <CheckCircle2 className="h-4 w-4" /> Preferences Saved!
             </span>
           )}
-          <Button type="submit" className="bg-slate-900 hover:bg-slate-800 font-bold text-xs">
-            <Save className="h-4 w-4 mr-1.5" /> Save Configuration Defaults
+          <Button type="submit" disabled={loading || saving || Boolean(loadError)} className="bg-slate-900 hover:bg-slate-800 font-bold text-xs">
+            {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />} Save Configuration Defaults
           </Button>
         </div>
       </form>

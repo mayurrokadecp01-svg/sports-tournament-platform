@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   Bell,
   Radio,
-  Calendar,
   Layers,
 } from 'lucide-react';
 import { SPORTS_REGISTRY } from '../../config/sports';

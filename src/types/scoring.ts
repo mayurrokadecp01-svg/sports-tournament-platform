@@ -22,9 +22,11 @@ export interface ScoreEvent {
   side_a_score: number;
   side_b_score: number;
   server_side: ScoringSide;
+  server_court?: 'right' | 'left';
   description: string;
   is_undoable: boolean;
   undone_at?: string;
+  undone_event_id?: string;
   created_at: string;
   created_by?: string;
 }
@@ -37,6 +39,7 @@ export interface MatchCommentary {
   text: string;
   type: 'auto' | 'manual' | 'highlight' | 'milestone';
   created_at: string;
+  author_name?: string;
 }
 
 export interface BadmintonLiveState {

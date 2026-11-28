@@ -1,30 +1,39 @@
 import React, { useState, useMemo } from 'react';
 import {
   Plus,
-  Users,
   Search,
-  Filter,
   Edit2,
   Trash2,
-  Medal,
-  Activity,
-  CheckCircle2,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
+import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent } from '../../components/ui/card';
+import { Card } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Modal } from '../../components/ui/modal';
-import { Player, Gender, PlayerStatus } from '../../types/player';
+import type { Gender, PlayerRecord, PlayerStatus } from '../../types/player';
 
 export const AdminPlayersPage: React.FC = () => {
-  const { players, addPlayer, updatePlayer, deletePlayer } = useTournament();
+  const {
+    players,
+    playersLoading,
+    playersError,
+    refreshPlayers,
+    addPlayer,
+    updatePlayer,
+    deletePlayer,
+  } = useTournament();
+  const { role } = useAuth();
   const [search, setSearch] = useState('');
   const [genderFilter, setGenderFilter] = useState<string>('all');
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
+  const [editingPlayer, setEditingPlayer] = useState<PlayerRecord | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingPlayerId, setDeletingPlayerId] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Form states
   const [fullName, setFullName] = useState('');
@@ -38,6 +47,8 @@ export const AdminPlayersPage: React.FC = () => {
   const [status, setStatus] = useState<PlayerStatus>('active');
 
   const openRegisterModal = () => {
+    setOperationError(null);
+    setSuccessMessage(null);
     setEditingPlayer(null);
     setFullName('');
     setGender('male');
@@ -51,7 +62,9 @@ export const AdminPlayersPage: React.FC = () => {
     setModalOpen(true);
   };
 
-  const openEditModal = (p: Player) => {
+  const openEditModal = (p: PlayerRecord) => {
+    setOperationError(null);
+    setSuccessMessage(null);
     setEditingPlayer(p);
     setFullName(p.full_name);
     setGender(p.gender);
@@ -65,40 +78,70 @@ export const AdminPlayersPage: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !city.trim() || !playerIdentifier.trim()) {
-      alert('Please fill out Full Name, Player Identifier, and City.');
+      setOperationError('Please fill out Full Name, Player Identifier, and City.');
       return;
     }
 
-    if (editingPlayer) {
-      updatePlayer(editingPlayer.id, {
-        full_name: fullName,
-        gender,
-        player_identifier: playerIdentifier,
-        city,
-        country,
-        ranking,
-        seed,
-        club,
-        status,
-      });
-    } else {
-      addPlayer({
-        full_name: fullName,
-        gender,
-        player_identifier: playerIdentifier,
-        city,
-        country,
-        ranking,
-        seed,
-        club,
-        status,
-      });
+    setSaving(true);
+    setOperationError(null);
+    setSuccessMessage(null);
+    try {
+      if (editingPlayer) {
+        await updatePlayer(editingPlayer.id, {
+          full_name: fullName,
+          gender,
+          player_identifier: playerIdentifier,
+          city,
+          country,
+          ranking: ranking ?? null,
+          seed: seed ?? null,
+          club,
+          status,
+        });
+        setSuccessMessage('Player changes saved.');
+      } else {
+        await addPlayer({
+          full_name: fullName,
+          gender,
+          player_identifier: playerIdentifier,
+          city,
+          country,
+          ranking,
+          seed,
+          club,
+          status,
+        });
+        setSuccessMessage('Player registered.');
+      }
+      setModalOpen(false);
+    } catch (error) {
+      setOperationError(
+        error instanceof Error ? error.message : 'Unable to save player changes.'
+      );
+    } finally {
+      setSaving(false);
     }
+  };
 
-    setModalOpen(false);
+  const handleDelete = async (player: PlayerRecord) => {
+    if (!confirm(`Delete player ${player.full_name}?`)) return;
+
+    setDeletingPlayerId(player.id);
+    setOperationError(null);
+    setSuccessMessage(null);
+    try {
+      await deletePlayer(player.id);
+      setSuccessMessage('Player deleted.');
+    } catch (error) {
+      setOperationError(
+        error instanceof Error ? error.message : 'Unable to delete player.'
+      );
+    } finally {
+      setDeletingPlayerId(null);
+    }
   };
 
   const filtered = useMemo(() => {
@@ -117,7 +160,7 @@ export const AdminPlayersPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Player Registry"
-        description="Athlete roster, official national/BWF identifiers, tournament seeding, and club affiliations."
+        description="Player records, official identifiers, tournament seeding, and club affiliations."
         badge={
           <Badge variant="secondary" className="font-bold text-xs">
             {players.length} PLAYERS
@@ -129,6 +172,31 @@ export const AdminPlayersPage: React.FC = () => {
           </Button>
         }
       />
+
+      {role === 'tournament_admin' && (
+        <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Existing database policies restrict player creation to Super Admins. Updates and deletes are also subject to the player’s tournament associations and database RLS.
+        </div>
+      )}
+
+      {successMessage && (
+        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          {successMessage}
+        </div>
+      )}
+      {operationError && !modalOpen && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          {operationError}
+        </div>
+      )}
+      {playersError && (
+        <div role="alert" className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
+          <span>{playersError}</span>
+          <Button type="button" variant="outline" onClick={() => void refreshPlayers()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3 justify-between items-stretch sm:items-center bg-white p-4 rounded-2xl border border-slate-200">
@@ -175,7 +243,23 @@ export const AdminPlayersPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((p) => (
+              {playersLoading ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-500">
+                    Loading player records…
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-500">
+                    {playersError
+                      ? 'Player records could not be loaded.'
+                      : search || genderFilter !== 'all'
+                        ? 'No players match the current filters.'
+                        : 'No player records yet.'}
+                  </td>
+                </tr>
+              ) : filtered.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
                   <td className="p-4">
                     <div className="flex items-center gap-2.5">
@@ -222,6 +306,7 @@ export const AdminPlayersPage: React.FC = () => {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEditModal(p)}
+                        aria-label={`Edit ${p.full_name}`}
                         className="h-8 w-8 p-0 text-slate-600 hover:text-slate-900"
                       >
                         <Edit2 className="h-3.5 w-3.5" />
@@ -229,11 +314,9 @@ export const AdminPlayersPage: React.FC = () => {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => {
-                          if (confirm(`Delete player ${p.full_name}?`)) {
-                            deletePlayer(p.id);
-                          }
-                        }}
+                        onClick={() => void handleDelete(p)}
+                        disabled={deletingPlayerId === p.id}
+                        aria-label={`Delete ${p.full_name}`}
                         className="h-8 w-8 p-0 text-red-600 hover:text-red-700 hover:bg-red-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -250,11 +333,18 @@ export const AdminPlayersPage: React.FC = () => {
       {/* Register / Edit Player Modal */}
       <Modal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          if (!saving) setModalOpen(false);
+        }}
         title={editingPlayer ? 'Edit Player Record' : 'Register New Athlete'}
         description="Enter athlete details, license identifiers, club affiliation, and seeding."
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {operationError && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+              {operationError}
+            </div>
+          )}
           <div>
             <label className="text-xs font-bold text-slate-700 block mb-1">
               Full Name *
@@ -272,7 +362,7 @@ export const AdminPlayersPage: React.FC = () => {
               <label className="text-xs font-bold text-slate-700 block mb-1">Gender *</label>
               <select
                 value={gender}
-                onChange={(e) => setGender(e.target.value as any)}
+                onChange={(e) => setGender(e.target.value as Gender)}
                 className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
               >
                 <option value="male">Male</option>
@@ -345,11 +435,11 @@ export const AdminPlayersPage: React.FC = () => {
           </div>
 
           <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-            <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" className="bg-slate-900 hover:bg-slate-800 font-bold">
-              {editingPlayer ? 'Save Changes' : 'Register Player'}
+            <Button type="submit" disabled={saving} className="bg-slate-900 hover:bg-slate-800 font-bold">
+              {saving ? 'Saving…' : editingPlayer ? 'Save Changes' : 'Register Player'}
             </Button>
           </div>
         </form>

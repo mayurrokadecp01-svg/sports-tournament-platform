@@ -1,30 +1,76 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
-  Trophy,
-  Calendar,
-  MapPin,
-  Users,
   ArrowLeft,
   Radio,
-  Layers,
-  ArrowRight,
-  Shield,
-  Medal,
+  Loader2,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Card } from '../../components/ui/card';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../../components/ui/tabs';
+import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 
 export const TournamentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { tournaments, matches, courts } = useTournament();
+  const {
+    tournaments,
+    tournamentsLoading,
+    tournamentsError,
+    refreshTournaments,
+    matches,
+  } = useTournament();
   const [activeTab, setActiveTab] = useState('overview');
 
-  const tournament = tournaments.find((t) => t.id === id || t.slug === id) || tournaments[0];
+  const tournament = tournaments.find(
+    (t) => t.is_public === true && (t.id === id || t.slug === id)
+  );
+
+  if (tournamentsLoading && !tournament) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-12 text-sm text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading tournament...
+        </div>
+      </div>
+    );
+  }
+
+  if (tournamentsError && !tournament) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <Alert variant="destructive">
+          <AlertTitle>Unable to load tournament</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{tournamentsError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTournaments()}>
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+
+  if (!tournament) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <Link
+          to="/tournaments"
+          className="inline-flex items-center text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-900 transition-colors"
+        >
+          <ArrowLeft className="h-4 w-4 mr-1.5" /> Back to Tournaments
+        </Link>
+        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-12 text-center text-slate-500">
+          <h2 className="text-base font-bold text-slate-800">Tournament not found</h2>
+          <p className="mt-1 text-xs">It may be private, unavailable, or no longer exist.</p>
+        </div>
+      </div>
+    );
+  }
+
   const tournamentMatches = matches.filter((m) => m.tournament_id === tournament.id);
   const liveMatches = tournamentMatches.filter((m) => m.status === 'live');
 
@@ -76,7 +122,9 @@ export const TournamentDetailPage: React.FC = () => {
         </Card>
         <Card className="p-4 border-slate-200">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Format & Rules</span>
-          <p className="mt-1 text-sm font-bold text-slate-900">Single Elimination</p>
+          <p className="mt-1 text-sm font-bold text-slate-900">
+            {tournament.format.replace(/_/g, ' ')}
+          </p>
           <span className="text-xs text-slate-500">Best of 3 Games (21 pts, 30 cap)</span>
         </Card>
         <Card className="p-4 border-slate-200">
@@ -89,35 +137,33 @@ export const TournamentDetailPage: React.FC = () => {
       {/* Tabs Section */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          <TabsTrigger value="overview">Overview & Categories</TabsTrigger>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="matches">Tournament Matches ({tournamentMatches.length})</TabsTrigger>
-          <TabsTrigger value="courts">Courts & Venues ({courts.length})</TabsTrigger>
         </TabsList>
 
-        {/* Tab 1: Categories */}
         <TabsContent value="overview" className="space-y-6 mt-6">
-          <h3 className="text-lg font-bold text-slate-900">Tournament Divisions & Categories</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {tournament.categories.map((cat) => (
-              <Card key={cat.id} className="border-slate-200 p-5 space-y-3 bg-white">
-                <div className="flex items-center justify-between">
-                  <Badge variant="secondary" className="font-bold text-[10px]">
-                    {cat.category.replace('_', ' ').toUpperCase()}
-                  </Badge>
-                  <span className="text-xs text-emerald-600 font-bold">{cat.prize_pool || '$5,000'}</span>
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-base">{cat.name}</h4>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Bracket size: Max {cat.max_participants} players
-                  </p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                  <span>Entry Fee: ${cat.entry_fee || 50}</span>
-                  <span className="text-blue-600 font-semibold">Draws Open</span>
-                </div>
-              </Card>
-            ))}
+          <div className="space-y-4">
+            <h3 className="text-lg font-bold text-slate-900">Tournament Categories</h3>
+            {tournament.categories.length === 0 ? (
+              <p className="text-sm text-slate-500">No public categories are available yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {tournament.categories.map((category) => (
+                  <Card key={category.id} className="border-slate-200 p-5 space-y-2">
+                    <Badge variant="secondary" className="text-[10px] font-bold">
+                      {category.category.replace(/_/g, ' ').toUpperCase()}
+                    </Badge>
+                    <h4 className="font-bold text-slate-900">{category.name}</h4>
+                    <p className="text-xs text-slate-600">
+                      Capacity: {category.max_participants} participants
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Status: {category.status.replace(/_/g, ' ')}
+                    </p>
+                  </Card>
+                ))}
+              </div>
+            )}
           </div>
         </TabsContent>
 
@@ -162,28 +208,12 @@ export const TournamentDetailPage: React.FC = () => {
                 </div>
               </Card>
             ))}
+            {tournamentMatches.length === 0 && (
+              <p className="text-sm text-slate-500">No matches are available for this tournament yet.</p>
+            )}
           </div>
         </TabsContent>
 
-        {/* Tab 3: Courts */}
-        <TabsContent value="courts" className="space-y-4 mt-6">
-          <h3 className="text-lg font-bold text-slate-900">Venue Station Allocation</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {courts.map((court) => (
-              <Card key={court.id} className="border-slate-200 p-5 space-y-3 bg-white">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-900 text-sm">{court.name}</span>
-                  <Badge variant={court.is_available ? 'success' : 'outline'} className="text-[10px]">
-                    {court.is_available ? 'ACTIVE' : 'INACTIVE'}
-                  </Badge>
-                </div>
-                <p className="text-xs text-slate-500">
-                  {court.court_number <= 2 ? 'Live broadcast station streaming to spectators' : 'Scheduled matches in queue'}
-                </p>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
       </Tabs>
     </div>
   );

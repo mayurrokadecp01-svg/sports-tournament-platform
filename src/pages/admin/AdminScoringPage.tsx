@@ -1,14 +1,14 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Radio, Activity, Play, RotateCcw, Clock, ArrowRight, UserCheck } from 'lucide-react';
+import { Radio, Activity, ArrowRight } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent } from '../../components/ui/card';
+import { Card } from '../../components/ui/card';
 
 export const AdminScoringPage: React.FC = () => {
-  const { matches } = useTournament();
+  const { matches, matchesLoading, matchesError, refreshMatches } = useTournament();
 
   const liveMatches = matches.filter((m) => m.status === 'live');
   const readyOrScheduled = matches.filter((m) => m.status === 'scheduled' || m.status === 'ready' || m.status === 'paused');
@@ -25,6 +25,9 @@ export const AdminScoringPage: React.FC = () => {
           </Badge>
         }
       />
+
+      {matchesError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{matchesError} <button className="ml-2 underline" onClick={() => void refreshMatches()}>Retry</button></div>}
+      {matchesLoading && <p role="status" className="text-sm text-slate-500">Loading match records…</p>}
 
       {/* Ongoing Live Matches available for scoring */}
       <div className="space-y-4">

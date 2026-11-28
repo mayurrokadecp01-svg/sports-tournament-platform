@@ -1,3 +1,5 @@
+import type { MatchCategory } from './tournament';
+
 export type Gender = 'male' | 'female' | 'other';
 export type PlayerStatus = 'active' | 'injured' | 'suspended' | 'inactive';
 
@@ -20,13 +22,15 @@ export interface Player {
   updated_at: string;
 }
 
+export type PlayerRecord = Omit<Player, 'date_of_birth' | 'email' | 'phone'>;
+
 export interface Team {
   id: string;
   name: string;
   tournament_id?: string;
-  category: string;
+  category: MatchCategory;
   player_ids: string[];
-  players?: Player[];
+  players?: PlayerRecord[];
   seed?: number;
   created_at: string;
   updated_at: string;

@@ -1,239 +1,216 @@
-import React, { useState } from 'react';
-import {
-  Plus,
-  UserCheck,
-  Shield,
-  Mail,
-  Building,
-  Phone,
-  Search,
-  CheckCircle2,
-} from 'lucide-react';
-import { useTournament } from '../../context/TournamentContext';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Loader2, RefreshCw, Search, ShieldCheck, Users, X } from 'lucide-react';
 import { PageHeader } from '../../components/shared/PageHeader';
-import { Button } from '../../components/ui/button';
+import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent } from '../../components/ui/card';
+import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
-import { Modal } from '../../components/ui/modal';
-import { UserRole } from '../../types/user';
+import { useTournament } from '../../context/TournamentContext';
+import { supabase } from '../../lib/supabase';
+import { getAccessRequests, reviewAccessRequest, type AccessRequest } from '../../services/accessRequestService';
+
+function formatCreatedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString();
+}
 
 export const AdminUsersPage: React.FC = () => {
-  const { users, inviteUser, updateUserRole } = useTournament();
+  const { users, usersLoading, usersError, refreshUsers } = useTournament();
   const [search, setSearch] = useState('');
-  const [modalOpen, setModalOpen] = useState(false);
+  const [requests, setRequests] = useState<AccessRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
-  // Form states
-  const [email, setEmail] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<UserRole>('scorer');
-  const [organization, setOrganization] = useState('');
-  const [phone, setPhone] = useState('');
+  const refreshRequests = useCallback(async () => {
+    setRequestsLoading(true);
+    setRequestsError(null);
+    try { setRequests(await getAccessRequests()); }
+    catch (error) { setRequestsError(error instanceof Error ? error.message : 'Unable to load access requests.'); }
+    finally { setRequestsLoading(false); }
+  }, []);
 
-  const handleInvite = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim() || !fullName.trim()) {
-      alert('Please fill out Email and Full Name.');
-      return;
-    }
+  useEffect(() => {
+    void refreshRequests();
+    const channel = supabase.channel('nvsport-admin-access-requests')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'access_requests' }, () => void refreshRequests())
+      .subscribe((status) => { if (status === 'SUBSCRIBED') void refreshRequests(); });
+    return () => { void supabase.removeChannel(channel); };
+  }, [refreshRequests]);
 
-    inviteUser({
-      email: email.trim(),
-      full_name: fullName.trim(),
-      role,
-      organization: organization.trim(),
-      phone: phone.trim(),
-    });
-
-    setEmail('');
-    setFullName('');
-    setOrganization('');
-    setPhone('');
-    setRole('scorer');
-    setModalOpen(false);
+  const usersById = useMemo(() => new Map(users.map((user) => [user.id, user])), [users]);
+  const reviewRequest = async (request: AccessRequest, decision: 'approved' | 'rejected') => {
+    setReviewingId(request.id);
+    setReviewError(null);
+    try {
+      const saved = await reviewAccessRequest(request.id, decision, '');
+      setRequests((current) => current.map((item) => item.id === saved.id ? saved : item));
+      await refreshUsers();
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : 'Unable to review access request.');
+    } finally { setReviewingId(null); }
   };
 
-  const filtered = users.filter(
-    (u) =>
-      u.full_name.toLowerCase().includes(search.toLowerCase()) ||
-      u.email.toLowerCase().includes(search.toLowerCase()) ||
-      (u.organization && u.organization.toLowerCase().includes(search.toLowerCase()))
+  const normalizedSearch = search.trim().toLowerCase();
+  const filteredUsers = users.filter(
+    (user) =>
+      user.full_name.toLowerCase().includes(normalizedSearch) ||
+      (user.email?.toLowerCase().includes(normalizedSearch) ?? false)
   );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Users & Role-Based Access Control"
-        description="Manage platform administrators, tournament directors, official umpires/scorers, and spectator access privileges."
+        description="View registered platform accounts and their database-assigned roles."
         badge={
           <Badge variant="secondary" className="font-bold text-xs">
-            {users.length} PLATFORM USERS
+            {users.length} REGISTERED USERS
           </Badge>
-        }
-        actions={
-          <Button onClick={() => setModalOpen(true)} className="bg-slate-900 hover:bg-slate-800 font-bold text-xs">
-            <Plus className="h-4 w-4 mr-1.5" /> Invite User
-          </Button>
         }
       />
 
-      {/* Filter and Search Bar */}
-      <div className="flex items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200">
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><ShieldCheck className="h-4 w-4 text-blue-600" />Access requests</h2>
+            <p className="text-xs text-slate-500">Approvals change the account role through a secured database operation.</p>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => void refreshRequests()} disabled={requestsLoading}><RefreshCw className="h-3.5 w-3.5" />Refresh</Button>
+        </div>
+        {requestsError && <Alert variant="destructive"><AlertTitle>Unable to load access requests</AlertTitle><AlertDescription>{requestsError}</AlertDescription></Alert>}
+        {reviewError && <Alert variant="destructive"><AlertTitle>Request review failed</AlertTitle><AlertDescription>{reviewError}</AlertDescription></Alert>}
+        {requestsLoading && requests.length === 0 ? <Card className="p-5 text-sm text-slate-500">Loading access requests…</Card> : (
+          <div className="space-y-2">
+            {requests.filter((request) => request.status === 'pending').map((request) => {
+              const requester = usersById.get(request.user_id);
+              return <Card key={request.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
+                <div>
+                  <p className="text-sm font-bold text-slate-900">{requester?.full_name || requester?.email || 'Registered user'} <Badge variant="secondary" className="ml-2 text-[10px]">{request.requested_role.replace('_', ' ')}</Badge></p>
+                  {request.message && <p className="mt-1 text-sm text-slate-600">{request.message}</p>}
+                  <time className="mt-1 block text-[11px] text-slate-400">Submitted {formatCreatedAt(request.created_at)}</time>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" disabled={reviewingId !== null} onClick={() => void reviewRequest(request, 'approved')}>
+                    {reviewingId === request.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}Approve
+                  </Button>
+                  <Button size="sm" variant="outline" disabled={reviewingId !== null} onClick={() => void reviewRequest(request, 'rejected')}><X className="h-3.5 w-3.5" />Reject</Button>
+                </div>
+              </Card>;
+            })}
+            {!requestsLoading && !requestsError && requests.filter((request) => request.status === 'pending').length === 0 && <Card className="p-5 text-sm text-slate-500">No pending access requests.</Card>}
+          </div>
+        )}
+      </section>
+
+      <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-4">
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <Input
+            aria-label="Search users"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, email, or organization..."
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search by name or email..."
             className="pl-9 text-xs"
           />
         </div>
-        <span className="text-xs text-slate-500 font-semibold">{filtered.length} Users</span>
+        <span className="text-xs font-semibold text-slate-500">
+          {filteredUsers.length} Users
+        </span>
       </div>
 
-      {/* Users Table */}
-      <Card className="border-slate-200 bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase">
-              <tr>
-                <th className="p-4">User</th>
-                <th className="p-4">Email</th>
-                <th className="p-4">Organization</th>
-                <th className="p-4">Role Privileges</th>
-                <th className="p-4 text-right">Change Role</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="p-4">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center shrink-0">
-                        {u.full_name.slice(0, 2).toUpperCase()}
-                      </div>
-                      <span className="font-bold text-slate-900 text-sm">
-                        {u.full_name}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="p-4 text-slate-600 font-mono">
-                    {u.email}
-                  </td>
-                  <td className="p-4 text-slate-600">
-                    {u.organization || 'Independent'}
-                  </td>
-                  <td className="p-4">
-                    <Badge
-                      variant={
-                        u.role === 'super_admin'
-                          ? 'default'
-                          : u.role === 'tournament_admin'
-                          ? 'secondary'
-                          : u.role === 'scorer'
-                          ? 'accent'
-                          : 'outline'
-                      }
-                      className="text-[10px] font-bold uppercase"
-                    >
-                      {u.role.replace('_', ' ')}
-                    </Badge>
-                  </td>
-                  <td className="p-4 text-right">
-                    <select
-                      value={u.role}
-                      onChange={(e) => updateUserRole(u.id, e.target.value as UserRole)}
-                      className="text-xs rounded-lg border border-slate-300 bg-white p-1.5 font-semibold text-slate-800"
-                    >
-                      <option value="super_admin">Super Admin</option>
-                      <option value="tournament_admin">Tournament Admin</option>
-                      <option value="scorer">Official Scorer</option>
-                      <option value="spectator">Spectator (Read-Only)</option>
-                    </select>
-                  </td>
+      {usersError && (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to load users</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{usersError}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void refreshUsers()}
+              disabled={usersLoading}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {usersLoading && users.length === 0 ? (
+        <Card className="flex items-center justify-center gap-2 p-10 text-sm font-semibold text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading registered users…
+        </Card>
+      ) : users.length === 0 && usersError ? null : !usersError && filteredUsers.length === 0 ? (
+        <Card className="flex flex-col items-center justify-center p-10 text-center">
+          <Users className="mb-3 h-8 w-8 text-slate-300" />
+          <p className="font-bold text-slate-700">
+            {users.length === 0 ? 'No registered users yet.' : 'No users match your search.'}
+          </p>
+        </Card>
+      ) : (
+        <Card className="overflow-hidden border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="p-4">User</th>
+                  <th className="p-4">Email</th>
+                  <th className="p-4">Role</th>
+                  <th className="p-4">Registered</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredUsers.map((user) => {
+                  const displayName = user.full_name.trim() || 'Unnamed user';
+                  const initials = displayName.slice(0, 2).toUpperCase();
 
-      {/* Invite User Modal */}
-      <Modal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        title="Invite Platform User"
-        description="Add a tournament administrator, court umpire, or team coordinator to the platform."
-      >
-        <form onSubmit={handleInvite} className="space-y-4">
-          <div>
-            <label className="text-xs font-bold text-slate-700 block mb-1">
-              Full Name *
-            </label>
-            <Input
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Meenakshi Sunderam"
-              required
-            />
+                  return (
+                    <tr key={user.id} className="transition-colors hover:bg-slate-50/80">
+                      <td className="p-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-900 font-bold text-white">
+                            {initials}
+                          </div>
+                          <span className="text-sm font-bold text-slate-900">
+                            {displayName}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="p-4 font-mono text-slate-600">
+                        {user.email ?? 'Not provided'}
+                      </td>
+                      <td className="p-4">
+                        <Badge
+                          variant={
+                            user.role === 'super_admin'
+                              ? 'default'
+                              : user.role === 'tournament_admin'
+                                ? 'secondary'
+                                : user.role === 'scorer'
+                                  ? 'accent'
+                                  : 'outline'
+                          }
+                          className="text-[10px] font-bold uppercase"
+                        >
+                          {user.role.replace('_', ' ')}
+                        </Badge>
+                      </td>
+                      <td className="p-4 text-slate-600">
+                        {formatCreatedAt(user.created_at)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-700 block mb-1">
-              Email Address *
-            </label>
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="e.g. umpire.sunderam@badmintonreferee.org"
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Role *</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as UserRole)}
-                className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
-              >
-                <option value="scorer">Official Scorer / Umpire</option>
-                <option value="tournament_admin">Tournament Admin</option>
-                <option value="super_admin">Super Admin</option>
-                <option value="spectator">Spectator</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Organization</label>
-              <Input
-                value={organization}
-                onChange={(e) => setOrganization(e.target.value)}
-                placeholder="e.g. BWF Umpires Guild"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-bold text-slate-700 block mb-1">Phone Number (Optional)</label>
-            <Input
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+91 98765 43210"
-            />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-            <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" className="bg-slate-900 hover:bg-slate-800 font-bold">
-              Grant Access
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        </Card>
+      )}
     </div>
   );
 };

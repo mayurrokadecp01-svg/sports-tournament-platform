@@ -2,30 +2,46 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Plus,
-  Trophy,
   Calendar,
   MapPin,
-  MoreVertical,
   Search,
   Edit2,
   Trash2,
-  ExternalLink,
   Layers,
+  Eye,
+  EyeOff,
+  Loader2,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
+import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent } from '../../components/ui/card';
+import { Card } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
 import { Modal } from '../../components/ui/modal';
 import { Tournament, TournamentFormat, TournamentStatus } from '../../types/tournament';
+import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 
 export const AdminTournamentsPage: React.FC = () => {
-  const { tournaments, addTournament, updateTournament, deleteTournament } = useTournament();
+  const {
+    tournaments,
+    tournamentsLoading,
+    tournamentsError,
+    refreshTournaments,
+    addTournament,
+    updateTournament,
+    updateTournamentVisibility,
+    deleteTournament,
+  } = useTournament();
+  const { user, profile } = useAuth();
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTournament, setEditingTournament] = useState<Tournament | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [busyTournamentId, setBusyTournamentId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -40,6 +56,8 @@ export const AdminTournamentsPage: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingTournament(null);
+    setFeedback(null);
+    setOperationError(null);
     setName('');
     setVenue('');
     setCity('');
@@ -54,6 +72,8 @@ export const AdminTournamentsPage: React.FC = () => {
 
   const openEditModal = (t: Tournament) => {
     setEditingTournament(t);
+    setFeedback(null);
+    setOperationError(null);
     setName(t.name);
     setVenue(t.venue);
     setCity(t.city);
@@ -66,66 +86,97 @@ export const AdminTournamentsPage: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !venue.trim() || !city.trim()) {
-      alert('Please fill out Tournament Name, Venue, and City.');
+      setOperationError('Please fill out Tournament Name, Venue, and City.');
       return;
     }
 
-    if (editingTournament) {
-      updateTournament(editingTournament.id, {
-        name,
-        venue,
-        city,
-        start_date: startDate,
-        end_date: endDate,
-        format,
-        status,
-        total_courts: courtsCount,
-        description,
-      });
-    } else {
-      addTournament({
-        name,
-        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        venue,
-        city,
-        country: 'India',
-        start_date: startDate,
-        end_date: endDate,
-        sport: 'badminton',
-        format,
-        status,
-        total_courts: courtsCount,
-        total_players: 0,
-        total_matches: 0,
-        organizer: 'National Badminton Association',
-        description,
-        categories: [
-          {
-            id: `cat-${Date.now()}-1`,
-            tournament_id: '',
-            name: "Men's Singles",
-            category: 'mens_singles',
-            max_participants: 32,
-            prize_pool: '$5,000',
-            status: 'open',
-          },
-          {
-            id: `cat-${Date.now()}-2`,
-            tournament_id: '',
-            name: "Women's Singles",
-            category: 'womens_singles',
-            max_participants: 32,
-            prize_pool: '$5,000',
-            status: 'open',
-          },
-        ],
-      });
-    }
+    setSaving(true);
+    setOperationError(null);
+    setFeedback(null);
+    try {
+      if (editingTournament) {
+        await updateTournament(editingTournament.id, {
+          name: name.trim(),
+          venue: venue.trim(),
+          city: city.trim(),
+          start_date: startDate,
+          end_date: endDate,
+          format,
+          status,
+          total_courts: courtsCount,
+          description: description.trim(),
+        });
+        setFeedback('Tournament updated successfully.');
+      } else {
+        if (!user?.id) {
+          throw new Error('Your authenticated account is not available. Please sign in again.');
+        }
+        const organizer = profile?.organization?.trim() || profile?.full_name?.trim();
+        if (!organizer) {
+          throw new Error('Add an organization or full name to your profile before creating a tournament.');
+        }
 
-    setModalOpen(false);
+        await addTournament({
+          name: name.trim(),
+          venue: venue.trim(),
+          city: city.trim(),
+          country: 'India',
+          start_date: startDate,
+          end_date: endDate,
+          sport: 'badminton',
+          format,
+          status,
+          total_courts: courtsCount,
+          total_players: 0,
+          total_matches: 0,
+          organizer,
+          organizer_id: user.id,
+          description: description.trim(),
+          is_public: false,
+        });
+        setFeedback('Tournament created successfully as a private draft.');
+      }
+
+      setModalOpen(false);
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to save tournament.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleVisibilityToggle = async (tournament: Tournament) => {
+    setBusyTournamentId(tournament.id);
+    setOperationError(null);
+    setFeedback(null);
+    try {
+      const publish = !tournament.is_public;
+      await updateTournamentVisibility(tournament.id, publish);
+      setFeedback(publish ? 'Tournament published.' : 'Tournament unpublished.');
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to update tournament visibility.');
+    } finally {
+      setBusyTournamentId(null);
+    }
+  };
+
+  const handleDelete = async (tournament: Tournament) => {
+    if (!confirm(`Are you sure you want to delete tournament "${tournament.name}"?`)) return;
+
+    setBusyTournamentId(tournament.id);
+    setOperationError(null);
+    setFeedback(null);
+    try {
+      await deleteTournament(tournament.id);
+      setFeedback('Tournament deleted.');
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to delete tournament.');
+    } finally {
+      setBusyTournamentId(null);
+    }
   };
 
   const filtered = tournaments.filter(
@@ -138,13 +189,39 @@ export const AdminTournamentsPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Tournament Administration"
-        description="Configure championship brackets, competition venues, court distributions, and tournament categories."
+        description="Create and manage tournament details. Category management is temporary and not saved."
         actions={
-          <Button onClick={openCreateModal} className="bg-slate-900 hover:bg-slate-800 font-bold text-xs">
+          <Button
+            onClick={openCreateModal}
+            className="bg-slate-900 hover:bg-slate-800 font-bold text-xs"
+          >
             <Plus className="h-4 w-4 mr-1.5" /> Create Tournament
           </Button>
         }
       />
+
+      {feedback && (
+        <Alert variant="success">
+          <AlertTitle>{feedback}</AlertTitle>
+        </Alert>
+      )}
+      {operationError && (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to complete tournament action</AlertTitle>
+          <AlertDescription>{operationError}</AlertDescription>
+        </Alert>
+      )}
+      {tournamentsError && (
+        <Alert variant="destructive">
+          <AlertTitle>Unable to load tournaments</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>{tournamentsError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTournaments()}>
+              Retry
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-200">
@@ -162,7 +239,15 @@ export const AdminTournamentsPage: React.FC = () => {
 
       {/* Tournaments List */}
       <div className="space-y-4">
-        {filtered.map((t) => (
+        {tournamentsLoading ? (
+          <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading tournaments...
+          </div>
+        ) : tournamentsError && tournaments.length === 0 ? null : filtered.length === 0 ? (
+          <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            {tournaments.length === 0 ? 'No tournaments have been created yet.' : 'No tournaments match your search.'}
+          </div>
+        ) : filtered.map((t) => (
           <Card key={t.id} className="border-slate-200 bg-white p-5 hover:shadow-xs transition-shadow">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-2">
@@ -178,6 +263,9 @@ export const AdminTournamentsPage: React.FC = () => {
                     className="text-[10px] font-bold"
                   >
                     {t.status.toUpperCase()}
+                  </Badge>
+                  <Badge variant={t.is_public ? 'success' : 'outline'} className="text-[10px] font-bold">
+                    {t.is_public ? 'PUBLISHED' : 'PRIVATE'}
                   </Badge>
                   <span className="text-xs font-bold text-slate-500 uppercase">{t.sport}</span>
                   <span className="text-xs text-slate-400">• {t.format.replace('_', ' ')}</span>
@@ -195,21 +283,21 @@ export const AdminTournamentsPage: React.FC = () => {
                     {t.venue}, {t.city}
                   </span>
                   <span>{t.total_courts} Courts</span>
-                  <span>{t.categories.length} Categories</span>
                 </div>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                 <Link to={`/admin/tournaments/${t.id}`}>
                   <Button variant="outline" size="sm" className="text-xs font-semibold h-8">
                     <Layers className="h-3.5 w-3.5 mr-1" />
-                    Categories & Draws
+                    Temporary Categories
                   </Button>
                 </Link>
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={busyTournamentId === t.id}
                   onClick={() => openEditModal(t)}
                   className="text-xs h-8 text-slate-600 hover:text-slate-900"
                 >
@@ -218,14 +306,31 @@ export const AdminTournamentsPage: React.FC = () => {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    if (confirm(`Are you sure you want to delete tournament "${t.name}"?`)) {
-                      deleteTournament(t.id);
-                    }
-                  }}
+                  disabled={busyTournamentId === t.id}
+                  onClick={() => void handleVisibilityToggle(t)}
+                  className="text-xs h-8"
+                >
+                  {busyTournamentId === t.id ? (
+                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                  ) : t.is_public ? (
+                    <EyeOff className="h-3.5 w-3.5 mr-1" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5 mr-1" />
+                  )}
+                  {t.is_public ? 'Unpublish' : 'Publish'}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busyTournamentId === t.id}
+                  onClick={() => void handleDelete(t)}
                   className="text-xs h-8 text-red-600 hover:bg-red-50 hover:text-red-700 border-red-200"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  {busyTournamentId === t.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
                 </Button>
               </div>
             </div>
@@ -241,6 +346,12 @@ export const AdminTournamentsPage: React.FC = () => {
         description="Fill out the championship details. Categories and court schedules can be configured after creation."
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {operationError && (
+            <Alert variant="destructive">
+              <AlertTitle>Unable to save tournament</AlertTitle>
+              <AlertDescription>{operationError}</AlertDescription>
+            </Alert>
+          )}
           <div>
             <label className="text-xs font-bold text-slate-700 block mb-1">
               Tournament Name *
@@ -300,10 +411,11 @@ export const AdminTournamentsPage: React.FC = () => {
               <label className="text-xs font-bold text-slate-700 block mb-1">Format</label>
               <select
                 value={format}
-                onChange={(e) => setFormat(e.target.value as any)}
+                onChange={(e) => setFormat(e.target.value as TournamentFormat)}
                 className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
               >
                 <option value="single_elimination">Knockout</option>
+                <option value="double_elimination">Double Elimination</option>
                 <option value="round_robin">Round Robin</option>
                 <option value="group_stage_knockout">Group + Knockout</option>
               </select>
@@ -312,12 +424,13 @@ export const AdminTournamentsPage: React.FC = () => {
               <label className="text-xs font-bold text-slate-700 block mb-1">Status</label>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value as any)}
+                onChange={(e) => setStatus(e.target.value as TournamentStatus)}
                 className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
               >
                 <option value="upcoming">Upcoming</option>
                 <option value="ongoing">Ongoing</option>
                 <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
               </select>
             </div>
             <div>
@@ -344,11 +457,11 @@ export const AdminTournamentsPage: React.FC = () => {
           </div>
 
           <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
-            <Button type="button" variant="outline" onClick={() => setModalOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setModalOpen(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" className="bg-slate-900 hover:bg-slate-800 font-bold">
-              {editingTournament ? 'Update Tournament' : 'Create Tournament'}
+            <Button type="submit" className="bg-slate-900 hover:bg-slate-800 font-bold" disabled={saving}>
+              {saving ? 'Saving...' : editingTournament ? 'Update Tournament' : 'Create Tournament'}
             </Button>
           </div>
         </form>

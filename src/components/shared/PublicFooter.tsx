@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Trophy, Activity, Radio, Shield, Heart } from 'lucide-react';
+import { Trophy, Radio, Shield } from 'lucide-react';
 import { SPORTS_LIST } from '../../config/sports';
 
 export const PublicFooter: React.FC = () => {

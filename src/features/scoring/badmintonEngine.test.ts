@@ -142,6 +142,18 @@ describe('BadmintonScoringEngine', () => {
     expect(engine.getLiveState().endsChangedInDecider).toBe(true);
   });
 
+  it('uses the persisted scoring rules supplied by the application', () => {
+    const configured = new BadmintonScoringEngine('configured', 'A', {
+      points_per_game: 5,
+      point_cap: 8,
+      lead_to_win: 2,
+      decider_swap_point: 3,
+    });
+    for (let i = 0; i < 5; i++) configured.awardPoint('A');
+    expect(configured.getLiveState().currentGame).toBe(2);
+    expect(configured.getLiveState().gamesWonA).toBe(1);
+  });
+
   it('supports undo operation accurately reverting points, servers, and game status', () => {
     engine.awardPoint('A'); // 1-0
     engine.awardPoint('B'); // 1-1

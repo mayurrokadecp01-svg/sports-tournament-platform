@@ -1,75 +1,30 @@
-# React + TypeScript + Vite
+# NV Sport
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+NV Sport is a badminton tournament operations app built with React, TypeScript, Vite, and Supabase. Supabase PostgreSQL is the source of truth for tournament, player, team, court, match, scoring, commentary, and platform settings data.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. Install dependencies with `npm ci`.
+2. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (the legacy anon key is also supported). Never expose a service-role key in browser configuration.
+3. Start the app with `npm run dev`.
 
-## React Compiler
+## Database
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+SQL migrations are in `supabase/migrations`. The latest migration adds transactional fixture creation, idempotent score/undo RPCs, persisted scoring settings, and Realtime publication membership. Review the target before deploying migrations:
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+supabase link --project-ref <project-ref>
+supabase db push --dry-run --remote
+supabase db push --remote
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+The remote push requires the Supabase CLI to be installed and authenticated. Only push to the intended project after reviewing the dry run and migration history.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Checks
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+- `npm run build` — TypeScript and production bundle.
+- `npm test -- --run` — unit and component tests.
+- `npm run lint` — ESLint.
+- `python3 supabase/tests/rls_validation_suite.py` — disposable PostgreSQL 16 RLS, grants, fixture-creation, scoring, idempotency, and undo validation. Requires Docker and a PostgreSQL image.
 
-```
+Passing local checks does not prove that hosted migrations were applied or that the live Auth roles, RLS policies, and Realtime delivery have been tested. See [the operations and verification guide](docs/NV_SPORT_USER_GUIDE_AND_E2E_TESTING.md).

@@ -1,22 +1,44 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Trophy,
   Radio,
   Menu,
   X,
-  ExternalLink,
   ChevronRight,
   Shield,
-  Search,
+  LogIn,
+  LogOut,
+  Loader2,
+  LayoutDashboard,
 } from 'lucide-react';
 import { PUBLIC_NAV_ITEMS } from '../../config/navigation';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
+import { Avatar } from '../ui/avatar';
+import { useAuth } from '../../context/AuthContext';
+import { getInitials, getRoleLabel, isAdminRole } from '../../lib/access';
+import { useTournament } from '../../context/TournamentContext';
 
 export const PublicHeader: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
+  const { status, user, profile, role, signOut } = useAuth();
+  const { matches } = useTournament();
+  const liveMatchCount = matches.filter((match) => match.status === 'live').length;
+
+  const isAuthenticated = status === 'authenticated';
+  const displayName = profile?.full_name || user?.email || 'Account';
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    await signOut();
+    setSigningOut(false);
+    setMobileMenuOpen(false);
+    navigate('/', { replace: true });
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
@@ -28,7 +50,7 @@ export const PublicHeader: React.FC = () => {
             Live Center:
           </span>
           <span className="text-slate-300 truncate">
-            National Badminton Open 2026 • Finals on Court 1 & 2
+            {liveMatchCount ? `${liveMatchCount} match${liveMatchCount === 1 ? '' : 'es'} live now` : 'Tournament updates and match schedules'}
           </span>
         </div>
         <div className="hidden sm:flex items-center gap-4 text-slate-300 text-xs">
@@ -106,16 +128,77 @@ export const PublicHeader: React.FC = () => {
               Live Scores
             </Button>
           </Link>
-          <Link to="/admin">
-            <Button
-              variant="default"
-              size="sm"
-              className="bg-slate-900 hover:bg-slate-800 shadow-sm"
-            >
-              Admin Portal
-              <ChevronRight className="h-4 w-4 ml-1 opacity-70" />
-            </Button>
-          </Link>
+          {isAuthenticated ? (
+            <>
+              {!isAdminRole(role) && (
+                <Link to="/request-access">
+                  <Button variant="outline" size="sm" className="font-bold">Request Access</Button>
+                </Link>
+              )}
+              {isAdminRole(role) && (
+                <Link to="/admin">
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="bg-slate-900 hover:bg-slate-800 shadow-sm"
+                  >
+                    <LayoutDashboard className="h-3.5 w-3.5 mr-1.5" />
+                    Console
+                    <ChevronRight className="h-4 w-4 ml-0.5 opacity-70" />
+                  </Button>
+                </Link>
+              )}
+              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1">
+                <Avatar
+                  src={profile?.avatar_url || undefined}
+                  fallback={getInitials(displayName)}
+                  size="sm"
+                  className="bg-blue-600 text-white"
+                />
+                <div className="flex flex-col leading-tight">
+                  <span className="max-w-[120px] truncate text-[11px] font-bold text-slate-900">
+                    {displayName}
+                  </span>
+                  <span className="text-[9px] font-bold uppercase tracking-wide text-slate-400">
+                    {getRoleLabel(role)}
+                  </span>
+                </div>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void handleSignOut()}
+                disabled={signingOut}
+                title="Sign out"
+              >
+                {signingOut ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <LogOut className="h-4 w-4" />
+                )}
+                <span className="sr-only">Sign out</span>
+              </Button>
+            </>
+          ) : (
+            <>
+              <Link to="/login">
+                <Button variant="outline" size="sm" className="font-bold">
+                  <LogIn className="h-3.5 w-3.5 mr-1.5" />
+                  Sign in
+                </Button>
+              </Link>
+              <Link to="/admin">
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="bg-slate-900 hover:bg-slate-800 shadow-sm"
+                >
+                  Admin Portal
+                  <ChevronRight className="h-4 w-4 ml-1 opacity-70" />
+                </Button>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Mobile Hamburger Toggle */}
@@ -184,12 +267,47 @@ export const PublicHeader: React.FC = () => {
                 Spectator Live Scoreboard
               </Button>
             </Link>
-            <Link to="/admin" onClick={() => setMobileMenuOpen(false)}>
-              <Button className="w-full justify-center bg-slate-900 hover:bg-slate-800">
-                <Shield className="h-4 w-4 mr-2 text-blue-400" />
-                Organizer & Admin Console
-              </Button>
-            </Link>
+            {isAuthenticated ? (
+              <>
+                {isAdminRole(role) && (
+                  <Link to="/admin" onClick={() => setMobileMenuOpen(false)}>
+                    <Button className="w-full justify-center bg-slate-900 hover:bg-slate-800">
+                      <Shield className="h-4 w-4 mr-2 text-blue-400" />
+                      Organizer & Admin Console
+                    </Button>
+                  </Link>
+                )}
+                <Button
+                  variant="ghost"
+                  className="w-full justify-center text-red-600 hover:bg-red-50"
+                  onClick={() => void handleSignOut()}
+                  disabled={signingOut}
+                >
+                  <LogOut className="h-4 w-4 mr-2" />
+                  Sign out ({displayName})
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="outline" className="w-full justify-center font-bold">
+                    <LogIn className="h-4 w-4 mr-2" />
+                    Sign in
+                  </Button>
+                </Link>
+                <Link to="/admin" onClick={() => setMobileMenuOpen(false)}>
+                  <Button className="w-full justify-center bg-slate-900 hover:bg-slate-800">
+                    <Shield className="h-4 w-4 mr-2 text-blue-400" />
+                    Organizer & Admin Console
+                  </Button>
+                </Link>
+                <Link to="/register" onClick={() => setMobileMenuOpen(false)}>
+                  <Button variant="ghost" className="w-full justify-center">
+                    Create an account
+                  </Button>
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}

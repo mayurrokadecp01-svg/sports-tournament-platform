@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Radio, Eye, Filter, ArrowRight, Activity, Clock } from 'lucide-react';
+import { Radio, Eye } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Card, CardContent } from '../../components/ui/card';
@@ -8,11 +8,12 @@ import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 
 export const LiveScoresPage: React.FC = () => {
-  const { matches } = useTournament();
+  const { matches, matchesLoading, matchesError, refreshMatches } = useTournament();
   const [filterCourt, setFilterCourt] = useState<string>('all');
 
   const liveMatches = matches.filter((m) => m.status === 'live');
   const filtered = filterCourt === 'all' ? liveMatches : liveMatches.filter((m) => m.court_id === filterCourt);
+  const liveCourts = [...new Map(liveMatches.filter((match) => match.court_id).map((match) => [match.court_id!, match.court_name || 'Court'])).entries()];
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
@@ -40,23 +41,12 @@ export const LiveScoresPage: React.FC = () => {
         >
           All Active Courts ({liveMatches.length})
         </button>
-        <button
-          onClick={() => setFilterCourt('court-1')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-            filterCourt === 'court-1' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
-          }`}
-        >
-          Court 1 (Centre Court)
-        </button>
-        <button
-          onClick={() => setFilterCourt('court-2')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-            filterCourt === 'court-2' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
-          }`}
-        >
-          Court 2 (North Hall)
-        </button>
+        {liveCourts.map(([id, name]) => <button key={id} onClick={() => setFilterCourt(id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${filterCourt === id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{name}</button>)}
       </div>
+
+      {matchesError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{matchesError} <button className="ml-2 underline" onClick={() => void refreshMatches()}>Retry</button></div>}
+      {matchesLoading && <p role="status" className="text-sm text-slate-500">Loading live match records…</p>}
+      {!matchesLoading && !matchesError && filtered.length === 0 && <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No live matches are currently recorded.</div>}
 
       {/* Live Match Cards Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -81,10 +71,9 @@ export const LiveScoresPage: React.FC = () => {
                 {/* Side A */}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
-                    <span className="h-2.5 w-2.5 rounded-full bg-lime-500 animate-pulse" title="Serving" />
                     <div>
                       <h4 className="font-bold text-slate-900 text-base">{m.side_a.name}</h4>
-                      <span className="text-xs text-slate-500">{m.side_a.country || 'DEN'} {m.side_a.seed && `• Seed ${m.side_a.seed}`}</span>
+                      <span className="text-xs text-slate-500">{m.side_a.country || '—'} {m.side_a.seed && `• Seed ${m.side_a.seed}`}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -105,7 +94,7 @@ export const LiveScoresPage: React.FC = () => {
                     <span className="h-2.5 w-2.5 rounded-full bg-transparent" />
                     <div>
                       <h4 className="font-bold text-slate-900 text-base">{m.side_b.name}</h4>
-                      <span className="text-xs text-slate-500">{m.side_b.country || 'MAS'} {m.side_b.seed && `• Seed ${m.side_b.seed}`}</span>
+                      <span className="text-xs text-slate-500">{m.side_b.country || '—'} {m.side_b.seed && `• Seed ${m.side_b.seed}`}</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-3">
@@ -123,7 +112,7 @@ export const LiveScoresPage: React.FC = () => {
 
               <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
                 <span className="text-slate-500 truncate max-w-[220px]">
-                  Umpire: {m.scorer_name || 'BWF Certified Umpire'}
+                  Umpire: {m.scorer_name || 'Unassigned'}
                 </span>
                 <Link to={`/live/${m.id}`}>
                   <Button size="sm" className="bg-blue-600 hover:bg-blue-500 font-bold text-xs h-8">

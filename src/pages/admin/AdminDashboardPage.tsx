@@ -6,26 +6,22 @@ import {
   Calendar,
   Radio,
   Layers,
-  ArrowRight,
   TrendingUp,
   Activity,
   Plus,
-  Clock,
-  CheckCircle2,
-  AlertCircle,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
-import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
+import { Card, CardContent } from '../../components/ui/card';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 
 export const AdminDashboardPage: React.FC = () => {
-  const { tournaments, players, matches, courts, users } = useTournament();
+  const { tournaments, players, matches, courts, courtsLoading, courtsError, matchesLoading, matchesError, tournamentsLoading, playersLoading, playersError, tournamentsError } = useTournament();
 
   const liveMatches = matches.filter((m) => m.status === 'live');
-  const scheduledMatches = matches.filter((m) => m.status === 'scheduled');
   const availableCourts = courts.filter((c) => c.is_available);
+  const recentMatches = [...matches].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 3);
 
   return (
     <div className="space-y-8">
@@ -48,6 +44,8 @@ export const AdminDashboardPage: React.FC = () => {
         }
       />
 
+      {(matchesError || courtsError || playersError || tournamentsError) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{[matchesError, courtsError, playersError, tournamentsError].filter(Boolean).join(' ')} Data may be stale until the database connection is restored.</div>}
+
       {/* Primary Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <Card className="border-slate-200 bg-white">
@@ -56,7 +54,7 @@ export const AdminDashboardPage: React.FC = () => {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Tournaments
               </span>
-              <h3 className="text-2xl font-black text-slate-900 mt-1">{tournaments.length}</h3>
+              <h3 className="text-2xl font-black text-slate-900 mt-1">{tournamentsLoading ? '…' : tournaments.length}</h3>
               <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1 mt-0.5">
                 <TrendingUp className="h-3 w-3" /> {tournaments.filter((t) => t.status === 'ongoing').length} Ongoing
               </span>
@@ -73,7 +71,7 @@ export const AdminDashboardPage: React.FC = () => {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Live Matches
               </span>
-              <h3 className="text-2xl font-black text-slate-900 mt-1">{liveMatches.length}</h3>
+              <h3 className="text-2xl font-black text-slate-900 mt-1">{matchesLoading ? '…' : liveMatches.length}</h3>
               <span className="text-xs text-red-600 font-semibold flex items-center gap-1 mt-0.5">
                 <Radio className="h-3 w-3 animate-pulse" /> Realtime Scored
               </span>
@@ -88,9 +86,9 @@ export const AdminDashboardPage: React.FC = () => {
           <CardContent className="p-5 flex items-center justify-between">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Courts Active
+                Available Courts
               </span>
-              <h3 className="text-2xl font-black text-slate-900 mt-1">{availableCourts.length} / {courts.length}</h3>
+              <h3 className="text-2xl font-black text-slate-900 mt-1">{courtsLoading ? '…' : `${availableCourts.length} / ${courts.length}`}</h3>
               <span className="text-xs text-slate-500 font-medium mt-0.5">
                 Station Availability
               </span>
@@ -107,7 +105,7 @@ export const AdminDashboardPage: React.FC = () => {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Registered Players
               </span>
-              <h3 className="text-2xl font-black text-slate-900 mt-1">{players.length}</h3>
+              <h3 className="text-2xl font-black text-slate-900 mt-1">{playersLoading ? '…' : players.length}</h3>
               <span className="text-xs text-blue-600 font-semibold mt-0.5">
                 Singles & Doubles Pairs
               </span>
@@ -167,7 +165,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
 
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Umpire: {m.scorer_name}</span>
+                  <span className="text-slate-500">Umpire: {m.scorer_name || 'Unassigned'}</span>
                   <Link to={`/admin/scoring/${m.id}`}>
                     <Button size="sm" className="bg-slate-900 hover:bg-slate-800 text-xs h-7 font-bold">
                       Control Scoring Desk
@@ -184,40 +182,20 @@ export const AdminDashboardPage: React.FC = () => {
           <h3 className="text-base font-bold text-slate-900">Platform Activity Stream</h3>
           <Card className="border-slate-200 bg-white p-5 space-y-4">
             <div className="space-y-3.5 text-xs">
-              <div className="flex items-start gap-3">
-                <div className="h-7 w-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <CheckCircle2 className="h-4 w-4" />
+              {recentMatches.length ? recentMatches.map((match) => (
+                <div key={match.id} className="flex items-start gap-3">
+                  <div className="h-7 w-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5"><Calendar className="h-4 w-4" /></div>
+                  <div>
+                    <p className="font-bold text-slate-800">{match.status.toUpperCase()}: {match.side_a.name} vs {match.side_b.name}</p>
+                    <p className="text-slate-500 text-[11px]">{match.court_name || 'Unassigned court'} • {match.round_name} • {new Date(match.updated_at).toLocaleString()}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-bold text-slate-800">Point Awarded: Axelsen (19 - 18)</p>
-                  <p className="text-slate-500 text-[11px]">Court 1 • Match 63 (Final) • 1 min ago</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div className="h-7 w-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <Calendar className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="font-bold text-slate-800">Match Scheduled on Court 3</p>
-                  <p className="text-slate-500 text-[11px]">Lakshya Sen vs Kidambi Srikanth • 15 mins ago</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div className="h-7 w-7 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 mt-0.5">
-                  <Users className="h-4 w-4" />
-                </div>
-                <div>
-                  <p className="font-bold text-slate-800">New Player Verified</p>
-                  <p className="text-slate-500 text-[11px]">Viktor Axelsen (BWF-25831) registered • 1 hour ago</p>
-                </div>
-              </div>
+              )) : <p className="text-slate-500">{matchesLoading ? 'Loading persisted match activity…' : 'No match activity recorded yet.'}</p>}
             </div>
 
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-400">PostgreSQL Audit Logging Active</span>
-              <span className="text-emerald-600 font-bold">100% In Sync</span>
+              <span className="text-slate-400">Recent persisted matches</span>
+              <span className="text-slate-500 font-medium">{matches.length} records</span>
             </div>
           </Card>
 

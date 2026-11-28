@@ -2,45 +2,49 @@ import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   ArrowLeft,
-  Calendar,
   Radio,
-  UserCheck,
-  CheckCircle2,
-  Clock,
-  Layers,
-  Trophy,
 } from 'lucide-react';
 import { useTournament } from '../../context/TournamentContext';
 import { PageHeader } from '../../components/shared/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Badge } from '../../components/ui/badge';
-import { Card, CardContent } from '../../components/ui/card';
+import { Card } from '../../components/ui/card';
 import { MatchStatus } from '../../types/match';
 
 export const AdminMatchDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const { matches, courts, users, updateMatch, assignScorer, updateMatchStatus } = useTournament();
+  const { matches, matchesLoading, matchesError, refreshMatches, courts, users, updateMatchAssignments } = useTournament();
 
-  const match = matches.find((m) => m.id === id) || matches[0];
+  const match = matches.find((m) => m.id === id);
 
-  const [selectedCourtId, setSelectedCourtId] = useState(match.court_id || courts[0]?.id || '');
-  const [selectedScorerId, setSelectedScorerId] = useState(match.scorer_id || users[0]?.id || '');
-  const [status, setStatus] = useState<MatchStatus>(match.status);
+  const [courtSelection, setCourtSelection] = useState<string | null>(null);
+  const [scorerSelection, setScorerSelection] = useState<string | null>(null);
+  const [statusSelection, setStatusSelection] = useState<MatchStatus | null>(null);
+  const selectedCourtId = courtSelection ?? match?.court_id ?? '';
+  const selectedScorerId = scorerSelection ?? match?.scorer_id ?? '';
+  const status = statusSelection ?? match?.status ?? 'scheduled';
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
 
-  const handleSaveAssignments = () => {
-    const c = courts.find((court) => court.id === selectedCourtId);
+  const handleSaveAssignments = async () => {
+    if (!match) return;
     const u = users.find((user) => user.id === selectedScorerId);
-
-    updateMatch(match.id, {
-      court_id: selectedCourtId,
-      court_name: c?.name || match.court_name,
-      scorer_id: selectedScorerId,
-      scorer_name: u?.full_name || match.scorer_name,
-      status,
-    });
-
-    alert('Match assignments and status updated successfully.');
+    setSaving(true);
+    setFeedback(null);
+    try {
+      await updateMatchAssignments(match.id, {
+        courtId: selectedCourtId || null,
+        scorerId: selectedScorerId || null,
+        scorerName: u?.full_name ?? null,
+        status,
+      });
+      setFeedback('Match changes saved.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to save match changes.');
+    } finally { setSaving(false); }
   };
+
+  if (!match) return <div role={matchesError ? 'alert' : 'status'} className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">{matchesError ? <>{matchesError} <button className="underline" onClick={() => void refreshMatches()}>Retry</button></> : matchesLoading ? 'Loading match from Supabase…' : matches.length === 0 ? 'No match was found. Return to the fixtures list and refresh the database records.' : 'This match is unavailable to your account.'}</div>;
 
   return (
     <div className="space-y-6">
@@ -55,7 +59,7 @@ export const AdminMatchDetailPage: React.FC = () => {
 
       <PageHeader
         title={`Match #${match.match_number}: ${match.side_a.name} vs ${match.side_b.name}`}
-        description={`${match.round_name} • ${match.category.replace('_', ' ').toUpperCase()} • ${match.tournament_name || 'National Open 2026'}`}
+        description={`${match.round_name} • ${match.category.replace('_', ' ').toUpperCase()} • ${match.tournament_name || 'Tournament'}`}
         badge={
           <Badge
             variant={
@@ -79,6 +83,8 @@ export const AdminMatchDetailPage: React.FC = () => {
         }
       />
 
+      {feedback && <div role={feedback === 'Match changes saved.' ? 'status' : 'alert'} className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-700">{feedback}</div>}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Match Information */}
         <Card className="border-slate-200 bg-white p-5 space-y-4">
@@ -88,7 +94,7 @@ export const AdminMatchDetailPage: React.FC = () => {
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Side A</span>
                 <span className="font-bold text-slate-900 text-sm">{match.side_a.name}</span>
-                <span className="text-slate-500 block">{match.side_a.country || 'IND'}</span>
+                <span className="text-slate-500 block">{match.side_a.country || '—'}</span>
               </div>
               {match.side_a.seed && (
                 <Badge variant="accent" className="text-[10px] text-slate-950 font-bold">
@@ -101,7 +107,7 @@ export const AdminMatchDetailPage: React.FC = () => {
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Side B</span>
                 <span className="font-bold text-slate-900 text-sm">{match.side_b.name}</span>
-                <span className="text-slate-500 block">{match.side_b.country || 'MAS'}</span>
+                <span className="text-slate-500 block">{match.side_b.country || '—'}</span>
               </div>
               {match.side_b.seed && (
                 <Badge variant="secondary" className="text-[10px] font-bold">
@@ -128,10 +134,10 @@ export const AdminMatchDetailPage: React.FC = () => {
               </label>
               <select
                 value={selectedCourtId}
-                onChange={(e) => setSelectedCourtId(e.target.value)}
+                onChange={(e) => setCourtSelection(e.target.value)}
                 className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
               >
-                {courts.map((c) => (
+                {courts.filter((court) => court.tournament_id === match.tournament_id).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} {c.is_available ? '(Available)' : '(Maintenance)'}
                   </option>
@@ -145,9 +151,10 @@ export const AdminMatchDetailPage: React.FC = () => {
               </label>
               <select
                 value={selectedScorerId}
-                onChange={(e) => setSelectedScorerId(e.target.value)}
+                onChange={(e) => setScorerSelection(e.target.value)}
                 className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
               >
+                <option value="">Unassigned</option>
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.full_name} ({u.role.replace('_', ' ').toUpperCase()})
@@ -162,7 +169,7 @@ export const AdminMatchDetailPage: React.FC = () => {
               </label>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value as MatchStatus)}
+                onChange={(e) => setStatusSelection(e.target.value as MatchStatus)}
                 className="w-full text-xs rounded-lg border border-slate-300 p-2 bg-white"
               >
                 <option value="scheduled">Scheduled</option>
@@ -175,7 +182,7 @@ export const AdminMatchDetailPage: React.FC = () => {
             </div>
 
             <div className="pt-2">
-              <Button onClick={handleSaveAssignments} className="w-full bg-slate-900 hover:bg-slate-800 font-bold text-xs">
+              <Button disabled={saving} onClick={() => void handleSaveAssignments()} className="w-full bg-slate-900 hover:bg-slate-800 font-bold text-xs">
                 Save Match Operational Updates
               </Button>
             </div>

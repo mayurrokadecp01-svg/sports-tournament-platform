@@ -3,16 +3,11 @@ import { Link } from 'react-router-dom';
 import {
   Trophy,
   Radio,
-  Flame,
   Activity,
   ArrowRight,
-  Shield,
-  Zap,
-  Users,
   Calendar,
   CheckCircle2,
   MapPin,
-  Clock,
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -21,14 +16,15 @@ import { SPORTS_LIST } from '../../config/sports';
 import { useTournament } from '../../context/TournamentContext';
 
 export const HomePage: React.FC = () => {
-  const { matches, tournaments } = useTournament();
+  const { matches, tournaments, matchesLoading, matchesError, refreshMatches } = useTournament();
 
   const liveMatches = matches.filter((m) => m.status === 'live');
-  const recentResults = matches.filter((m) => m.status === 'completed');
   const activeTournaments = tournaments.filter((t) => t.status === 'ongoing' || t.status === 'upcoming');
 
   return (
     <div className="space-y-16 pb-16">
+      {matchesError && <div role="alert" className="mx-auto mt-4 max-w-7xl rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{matchesError} <button className="ml-2 underline" onClick={() => void refreshMatches()}>Retry</button></div>}
+      {matchesLoading && <p role="status" className="sr-only">Loading live match data…</p>}
       {/* Hero Section */}
       <section className="relative overflow-hidden bg-slate-950 text-white py-16 sm:py-24 border-b border-slate-800">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(37,99,235,0.28),rgba(255,255,255,0))]" />
@@ -110,7 +106,7 @@ export const HomePage: React.FC = () => {
                         LIVE NOW
                       </Badge>
                       <span className="text-xs font-bold text-slate-300">
-                        {liveMatches[0].court_name || 'Court 1'} • {liveMatches[0].round_name}
+                        {liveMatches[0].court_name || 'Unassigned court'} • {liveMatches[0].round_name}
                       </span>
                     </div>
                     <span className="text-xs text-slate-400 font-mono">
@@ -130,10 +126,9 @@ export const HomePage: React.FC = () => {
                             <span className="font-bold text-white text-base">
                               {liveMatches[0].side_a.name}
                             </span>
-                            <span className="h-2 w-2 rounded-full bg-lime-400 animate-pulse" title="Serving" />
                           </div>
                           <span className="text-xs text-slate-400">
-                            {liveMatches[0].side_a.country || 'IND'} {liveMatches[0].side_a.seed && `• Seed ${liveMatches[0].side_a.seed}`}
+                            {liveMatches[0].side_a.country || '—'} {liveMatches[0].side_a.seed && `• Seed ${liveMatches[0].side_a.seed}`}
                           </span>
                         </div>
                       </div>
@@ -144,7 +139,7 @@ export const HomePage: React.FC = () => {
                           ))}
                         </div>
                         <span className="text-4xl font-black text-lime-400 font-mono">
-                          {liveMatches[0].games[liveMatches[0].current_game - 1]?.sideAScore ?? 19}
+                          {liveMatches[0].games[liveMatches[0].current_game - 1]?.sideAScore ?? 0}
                         </span>
                       </div>
                     </div>
@@ -160,7 +155,7 @@ export const HomePage: React.FC = () => {
                             {liveMatches[0].side_b.name}
                           </span>
                           <div className="text-xs text-slate-400">
-                            {liveMatches[0].side_b.country || 'MAS'} {liveMatches[0].side_b.seed && `• Seed ${liveMatches[0].side_b.seed}`}
+                            {liveMatches[0].side_b.country || '—'} {liveMatches[0].side_b.seed && `• Seed ${liveMatches[0].side_b.seed}`}
                           </div>
                         </div>
                       </div>
@@ -171,7 +166,7 @@ export const HomePage: React.FC = () => {
                           ))}
                         </div>
                         <span className="text-4xl font-black text-slate-300 font-mono">
-                          {liveMatches[0].games[liveMatches[0].current_game - 1]?.sideBScore ?? 18}
+                          {liveMatches[0].games[liveMatches[0].current_game - 1]?.sideBScore ?? 0}
                         </span>
                       </div>
                     </div>
@@ -179,7 +174,7 @@ export const HomePage: React.FC = () => {
 
                   <div className="border-t border-slate-800 pt-3.5 flex items-center justify-between text-xs text-slate-400">
                     <span className="truncate max-w-[220px]">
-                      High-tempo rally: Axelsen with steep jump smash
+                      Live score and match details
                     </span>
                     <Link
                       to={`/live/${liveMatches[0].id}`}
@@ -236,9 +231,8 @@ export const HomePage: React.FC = () => {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <span className="h-2 w-2 rounded-full bg-lime-500" title="Serving" />
                       <span className="font-bold text-slate-900 text-base">{m.side_a.name}</span>
-                      <span className="text-xs text-slate-400">({m.side_a.country || 'DEN'})</span>
+                      <span className="text-xs text-slate-400">({m.side_a.country || '—'})</span>
                     </div>
                     <span className="text-2xl font-black font-mono text-slate-900">
                       {m.games[m.current_game - 1]?.sideAScore ?? 0}
@@ -248,7 +242,7 @@ export const HomePage: React.FC = () => {
                     <div className="flex items-center gap-2.5">
                       <span className="h-2 w-2 rounded-full bg-transparent" />
                       <span className="font-bold text-slate-900 text-base">{m.side_b.name}</span>
-                      <span className="text-xs text-slate-400">({m.side_b.country || 'MAS'})</span>
+                      <span className="text-xs text-slate-400">({m.side_b.country || '—'})</span>
                     </div>
                     <span className="text-2xl font-black font-mono text-slate-900">
                       {m.games[m.current_game - 1]?.sideBScore ?? 0}
